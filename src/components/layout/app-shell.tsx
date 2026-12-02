@@ -16,16 +16,16 @@ interface AppShellProps {
 
 function AppLayout({ children }: AppShellProps) {
   const pathname = usePathname();
-  const isSettingsPage = pathname === "/settings";
+  const isStandalonePage = pathname === "/settings" || pathname === "/discover";
 
   const { activeDrawer, closeDrawer, isMemberSidebarOpen } = useCommunity();
 
-  const showChannelDrawer = activeDrawer === "channels" && !isSettingsPage;
+  const showChannelDrawer = activeDrawer === "channels" && !isStandalonePage;
 
   return (
     <div
       className={`grid h-dvh overflow-hidden bg-background transition-[grid-template-columns] duration-300 ease-in-out ${
-        isSettingsPage
+        isStandalonePage
           ? "grid-cols-[4.5rem_minmax(0,1fr)]"
           : `grid-cols-[4.5rem_minmax(0,1fr)] md:grid-cols-[4.5rem_15rem_minmax(0,1fr)] ${
               isMemberSidebarOpen
@@ -37,7 +37,7 @@ function AppLayout({ children }: AppShellProps) {
       <ServerSidebar />
 
       {/* Desktop Channel Sidebar */}
-      {!isSettingsPage && (
+      {!isStandalonePage && (
         <div className="hidden min-h-0 md:block">
           <ChannelSidebar />
         </div>
@@ -47,7 +47,7 @@ function AppLayout({ children }: AppShellProps) {
       <main className="flex min-h-0 min-w-0 flex-col overflow-hidden">{children}</main>
 
       {/* Desktop Member Sidebar */}
-      {!isSettingsPage && (
+      {!isStandalonePage && (
         <motion.div
           className="hidden min-h-0 overflow-hidden xl:block"
           animate={{
@@ -65,7 +65,7 @@ function AppLayout({ children }: AppShellProps) {
 
       {/* Mobile and Tablet Drawers */}
       <AnimatePresence>
-        {(showChannelDrawer || activeDrawer === "members") && !isSettingsPage && (
+        {(showChannelDrawer || activeDrawer === "members") && !isStandalonePage && (
           <motion.div
             key="mobile-drawer"
             className="fixed inset-0 z-50 xl:hidden"

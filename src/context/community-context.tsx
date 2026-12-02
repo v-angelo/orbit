@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
-import { communities, mockMessages } from "@/constants/mock-data";
+import { mockMessages } from "@/constants/mock-data";
 import type { MockMessage } from "@/constants/mock-data";
+import { getMyCommunities, type Community } from "@/services/community.service";
 
 type ActiveDrawer = "channels" | "members" | null;
 
@@ -15,6 +16,7 @@ interface SearchNavigationRequest {
 }
 
 interface CommunityContextType {
+  communities: Community[];
   selectedCommunityId: string;
   selectedChannelId: string;
   messages: Record<string, MockMessage[]>;
@@ -23,8 +25,11 @@ interface CommunityContextType {
   isMemberSidebarOpen: boolean;
   searchQuery: string;
   searchNavigationRequest: SearchNavigationRequest | null;
+  isLoadingCommunities: boolean;
+  communityError: string | null;
   requestSearchNavigation: (direction: SearchNavigationDirection) => void;
   setSearchQuery: (query: string) => void;
+  refreshCommunities: (preferredCommunityId?: string) => Promise<void>;
   selectCommunity: (communityId: string) => void;
   selectChannel: (channelId: string) => void;
   sendMessage: (content: string) => void;
@@ -45,13 +50,73 @@ interface CommunityProviderProps {
 }
 
 export function CommunityProvider({ children }: CommunityProviderProps) {
-  const [selectedCommunityId, setSelectedCommunityId] = useState("gaming");
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [selectedCommunityId, setSelectedCommunityId] = useState("");
   const [selectedChannelId, setSelectedChannelId] = useState("general");
+
   const [messages, setMessages] = useState<Record<string, MockMessage[]>>(mockMessages);
   const [replyToMessage, setReplyToMessage] = useState<MockMessage | null>(null);
+
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
   const [isMemberSidebarOpen, setIsMemberSidebarOpen] = useState(true);
+
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchNavigationRequest, setSearchNavigationRequest] =
+    useState<SearchNavigationRequest | null>(null);
+
+  const [isLoadingCommunities, setIsLoadingCommunities] = useState(true);
+  const [communityError, setCommunityError] = useState<string | null>(null);
+
+  // Fetch the communities belonging to the current user.
+  const refreshCommunities = useCallback(async (preferredCommunityId?: string) => {
+    setIsLoadingCommunities(true);
+    setCommunityError(null);
+
+    try {
+      const fetchedCommunities = await getMyCommunities();
+
+      setCommunities(fetchedCommunities);
+
+      setSelectedCommunityId((currentId) => {
+        // Prefer the requested community if it exists in the refreshed list.
+        if (preferredCommunityId) {
+          const preferredCommunityExists = fetchedCommunities.some(
+            (community) => community.id === preferredCommunityId,
+          );
+
+          if (preferredCommunityExists) return preferredCommunityId;
+        }
+
+        // Otherwise, preserve the current selection if it still exists.
+        const currentCommunityExists = fetchedCommunities.some(
+          (community) => community.id === currentId,
+        );
+
+        if (currentCommunityExists) return currentId;
+
+        // Fall back to the first available community.
+        return fetchedCommunities[0]?.id ?? "";
+      });
+    } catch (error) {
+      console.error("Fetch communities error:", error);
+
+      setCommunityError(
+        error instanceof Error ? error.message : "Unable to load your communities.",
+      );
+    } finally {
+      setIsLoadingCommunities(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setSelectedChannelId("general");
+    setReplyToMessage(null);
+    setSearchQuery("");
+  }, [selectedCommunityId]);
+
+  useEffect(() => {
+    void refreshCommunities();
+  }, [refreshCommunities]);
 
   const openDrawer = (drawer: ActiveDrawer) => {
     setActiveDrawer(drawer);
@@ -65,34 +130,18 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     setIsMemberSidebarOpen((previous) => !previous);
   };
 
-  const [searchNavigationRequest, setSearchNavigationRequest] =
-    useState<SearchNavigationRequest | null>(null);
-
   const selectCommunity = (communityId: string) => {
     const community = communities.find((item) => item.id === communityId);
 
     if (!community) return;
 
-    const firstTextChannel = community.channels.find((channel) => channel.type === "text");
-
     setSelectedCommunityId(communityId);
     setReplyToMessage(null);
-
-    if (firstTextChannel) {
-      setSelectedChannelId(firstTextChannel.id);
-    }
-
     setSearchQuery("");
     closeDrawer();
   };
 
   const selectChannel = (channelId: string) => {
-    const community = communities.find((item) => item.id === selectedCommunityId);
-
-    const channel = community?.channels.find((item) => item.id === channelId);
-
-    if (!channel || channel.type !== "text") return;
-
     setSelectedChannelId(channelId);
     setReplyToMessage(null);
     setSearchQuery("");
@@ -153,7 +202,6 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
 
         const existingReaction = message.reactions.find((reaction) => reaction.emoji === emoji);
 
-        // Add a new reaction
         if (!existingReaction) {
           return {
             ...message,
@@ -161,7 +209,6 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
           };
         }
 
-        // Remove the user's reaction
         if (existingReaction.reacted) {
           return {
             ...message,
@@ -179,7 +226,6 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
           };
         }
 
-        // Add the user's reaction to an existing emoji
         return {
           ...message,
           reactions: message.reactions.map((reaction) =>
@@ -238,6 +284,7 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
   return (
     <CommunityContext.Provider
       value={{
+        communities,
         selectedCommunityId,
         selectedChannelId,
         messages,
@@ -246,8 +293,11 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
         isMemberSidebarOpen,
         searchQuery,
         searchNavigationRequest,
+        isLoadingCommunities,
+        communityError,
         requestSearchNavigation,
         setSearchQuery,
+        refreshCommunities,
         selectCommunity,
         selectChannel,
         sendMessage,

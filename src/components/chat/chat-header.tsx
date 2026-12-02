@@ -2,16 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { Hash, Inbox, Menu, Pin, Search, UsersRound, X } from "lucide-react";
-
-import { communities } from "@/constants/mock-data";
-import { useCommunity } from "@/context/community-context";
-
 import { AnimatePresence, motion } from "motion/react";
+
+import { communities as mockCommunities } from "@/constants/mock-data";
+import { useCommunity } from "@/context/community-context";
 
 export default function ChatHeader() {
   const {
+    communities,
     selectedCommunityId,
     selectedChannelId,
+    isLoadingCommunities,
     openDrawer,
     isMemberSidebarOpen,
     toggleMemberSidebar,
@@ -24,9 +25,10 @@ export default function ChatHeader() {
 
   const selectedCommunity = communities.find((community) => community.id === selectedCommunityId);
 
-  const selectedChannel = selectedCommunity?.channels.find(
-    (channel) => channel.id === selectedChannelId,
-  );
+  // Temporary channel data until the channel API is integrated.
+  const mockChannels = mockCommunities[0]?.channels ?? [];
+
+  const selectedChannel = mockChannels.find((channel) => channel.id === selectedChannelId);
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -60,8 +62,6 @@ export default function ChatHeader() {
     }
   };
 
-  if (!selectedChannel) return null;
-
   return (
     <header className="flex h-16 shrink-0 items-center justify-between border-b border-border px-3 sm:px-5">
       <div className="flex min-w-0 items-center gap-2">
@@ -77,10 +77,18 @@ export default function ChatHeader() {
 
         <Hash size={21} className="shrink-0 text-muted" />
 
-        <h1 className="truncate font-semibold text-foreground">{selectedChannel.name}</h1>
+        <div className="min-w-0">
+          <h1 className="truncate font-semibold text-foreground">
+            {selectedChannel?.name ?? "general"}
+          </h1>
+        </div>
 
         <span className="ml-2 hidden truncate text-sm text-muted lg:block">
-          Welcome to the community!
+          {isLoadingCommunities
+            ? "Loading your communities..."
+            : selectedCommunity
+              ? `Welcome to ${selectedCommunity.name}!`
+              : "Welcome to Orbit!"}
         </span>
       </div>
 

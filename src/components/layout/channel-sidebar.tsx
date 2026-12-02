@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, Hash, Headphones, Plus, Power } from "lucide-react";
+import { ChevronDown, Hash, Headphones, LogOut, Plus, Power, X } from "lucide-react";
 import { toast } from "sonner";
 
-import { communities } from "@/constants/mock-data";
+import { communities as mockCommunities } from "@/constants/mock-data";
 import { useAuth } from "@/context/auth-context";
 import { useCommunity } from "@/context/community-context";
+import { leaveCommunity } from "@/services/community.service";
 
 type UserStatus = "online" | "idle" | "busy" | "invisible";
 
@@ -28,25 +29,36 @@ export default function ChannelSidebar() {
 
   const { user, signOut, isSigningOut } = useAuth();
 
-  const { selectedCommunityId, selectedChannelId, selectChannel } = useCommunity();
+  const {
+    communities,
+    selectedCommunityId,
+    selectedChannelId,
+    selectChannel,
+    refreshCommunities,
+    isLoadingCommunities,
+  } = useCommunity();
 
   const [status, setStatus] = useState<UserStatus>("online");
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const [hasAvatarError, setHasAvatarError] = useState(false);
 
+  const [isCommunityMenuOpen, setIsCommunityMenuOpen] = useState(false);
+  const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
+  const [isLeavingCommunity, setIsLeavingCommunity] = useState(false);
+
   const selectedCommunity = communities.find((community) => community.id === selectedCommunityId);
 
-  if (!selectedCommunity) return null;
+  // Temporary channel data until the channel API is integrated.
+  const mockChannels = mockCommunities[0]?.channels ?? [];
 
-  const textChannels = selectedCommunity.channels.filter((channel) => channel.type === "text");
+  const textChannels = mockChannels.filter((channel) => channel.type === "text");
 
-  const voiceChannels = selectedCommunity.channels.filter((channel) => channel.type === "voice");
+  const voiceChannels = mockChannels.filter((channel) => channel.type === "voice");
 
   const currentStatus = statusOptions.find((option) => option.id === status)!;
 
   const displayName = user?.displayName || user?.username || "User";
 
-  // Handle channel selection and navigation
   const handleChannelSelect = (channelId: string) => {
     selectChannel(channelId);
 
@@ -55,7 +67,34 @@ export default function ChannelSidebar() {
     }
   };
 
-  // Handle user logout
+  const handleLeaveCommunity = async () => {
+    if (!selectedCommunity || selectedCommunity.isOwner) return;
+
+    setIsLeavingCommunity(true);
+
+    try {
+      const communityName = selectedCommunity.name;
+
+      await leaveCommunity(selectedCommunity.id);
+      await refreshCommunities();
+
+      setIsLeaveDialogOpen(false);
+      setIsCommunityMenuOpen(false);
+
+      toast.success(`You left ${communityName}.`);
+    } catch (error) {
+      console.error("Leave community error:", error);
+
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to leave this community. Please try again.",
+      );
+    } finally {
+      setIsLeavingCommunity(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await signOut();
@@ -73,69 +112,119 @@ export default function ChannelSidebar() {
   return (
     <aside className="flex h-full min-h-0 flex-col border-r border-border bg-surface">
       {/* Community Header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-foreground">{selectedCommunity.name}</span>
-
-          <ChevronDown size={16} className="text-muted" />
+      <div className="relative flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-semibold text-foreground">
+            {isLoadingCommunities
+              ? "Loading communities..."
+              : (selectedCommunity?.name ?? "No community selected")}
+          </span>
         </div>
+
+        {selectedCommunity && (
+          <button
+            type="button"
+            onClick={() => setIsCommunityMenuOpen((previous) => !previous)}
+            aria-label="Community options"
+            aria-expanded={isCommunityMenuOpen}
+            aria-haspopup="true"
+            className="shrink-0 cursor-pointer rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          >
+            <ChevronDown
+              size={17}
+              className={`transition-transform ${isCommunityMenuOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+        )}
+
+        {/* Community Dropdown */}
+        {isCommunityMenuOpen && selectedCommunity && (
+          <div className="absolute top-full right-3 left-3 z-40 mt-1 rounded-lg border border-border bg-surface-elevated p-1.5 shadow-xl">
+            {selectedCommunity.isOwner ? (
+              <div className="px-3 py-2 text-xs text-muted">You own this community.</div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCommunityMenuOpen(false);
+                  setIsLeaveDialogOpen(true);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm text-danger transition-colors hover:bg-danger/10"
+              >
+                <LogOut size={16} />
+                <span>Leave Community</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Channels */}
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-3">
-        {/* Text Channels */}
-        <section>
-          <div className="mb-2 flex items-center justify-between px-2">
-            <h2 className="text-xs font-semibold tracking-wider text-muted">TEXT CHANNELS</h2>
+        {selectedCommunity ? (
+          <>
+            {/* Text Channels */}
+            <section>
+              <div className="mb-2 flex items-center justify-between px-2">
+                <h2 className="text-xs font-semibold tracking-wider text-muted">TEXT CHANNELS</h2>
 
-            <Plus size={15} className="cursor-pointer text-muted" />
+                <Plus size={15} className="cursor-pointer text-muted" />
+              </div>
+
+              <div className="space-y-1">
+                {textChannels.map((channel) => {
+                  const isActive = selectedChannelId === channel.id;
+
+                  return (
+                    <button
+                      key={channel.id}
+                      type="button"
+                      onClick={() => handleChannelSelect(channel.id)}
+                      aria-pressed={isActive}
+                      className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
+                        isActive
+                          ? "bg-accent-soft text-accent"
+                          : "text-muted hover:bg-surface-hover hover:text-foreground"
+                      }`}
+                    >
+                      <Hash size={17} />
+                      <span className="truncate">{channel.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Voice Channels */}
+            <section>
+              <div className="mb-2 flex items-center justify-between px-2">
+                <h2 className="text-xs font-semibold tracking-wider text-muted">VOICE CHANNELS</h2>
+
+                <Plus size={15} className="cursor-pointer text-muted" />
+              </div>
+
+              <div className="space-y-1">
+                {voiceChannels.map((channel) => (
+                  <button
+                    key={channel.id}
+                    type="button"
+                    onClick={() => handleChannelSelect(channel.id)}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <Headphones size={17} />
+                    <span className="truncate">{channel.name}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : (
+          <div className="px-2 py-4 text-sm text-muted">
+            {isLoadingCommunities
+              ? "Fetching your communities..."
+              : "Join or create a community to get started."}
           </div>
-
-          <div className="space-y-1">
-            {textChannels.map((channel) => {
-              const isActive = selectedChannelId === channel.id;
-
-              return (
-                <button
-                  key={channel.id}
-                  type="button"
-                  onClick={() => handleChannelSelect(channel.id)}
-                  aria-pressed={isActive}
-                  className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
-                    isActive
-                      ? "bg-accent-soft text-accent"
-                      : "text-muted hover:bg-surface-hover hover:text-foreground"
-                  }`}
-                >
-                  <Hash size={17} />
-                  <span className="truncate">{channel.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Voice Channels */}
-        <section>
-          <div className="mb-2 flex items-center justify-between px-2">
-            <h2 className="text-xs font-semibold tracking-wider text-muted">VOICE CHANNELS</h2>
-
-            <Plus size={15} className="cursor-pointer text-muted" />
-          </div>
-
-          <div className="space-y-1">
-            {voiceChannels.map((channel) => (
-              <button
-                key={channel.id}
-                type="button"
-                onClick={() => handleChannelSelect(channel.id)}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-              >
-                <Headphones size={17} />
-                <span className="truncate">{channel.name}</span>
-              </button>
-            ))}
-          </div>
-        </section>
+        )}
       </div>
 
       {/* Current User */}
@@ -151,14 +240,15 @@ export default function ChannelSidebar() {
               onError={() => setHasAvatarError(true)}
             />
           ) : (
-            (user?.username?.charAt(0).toUpperCase() ?? "U")
+            <span className="text-xl">
+              {user?.displayName
+                ?.trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((name) => name.charAt(0).toUpperCase())
+                .join("") ?? "U"}
+            </span>
           )}
-
-          {/* Status Indicator */}
-          <span
-            className={`absolute right-0 bottom-0 size-3 rounded-full border-2 border-surface ${currentStatus.color}`}
-            title={currentStatus.label}
-          />
         </div>
 
         {/* User Information */}
@@ -178,6 +268,7 @@ export default function ChannelSidebar() {
             >
               <span className={`size-2 rounded-full ${currentStatus.color}`} />
               <span>{currentStatus.label}</span>
+
               <ChevronDown
                 size={12}
                 className={`transition-transform ${isStatusMenuOpen ? "rotate-180" : ""}`}
@@ -227,6 +318,68 @@ export default function ChannelSidebar() {
           <Power size={17} />
         </button>
       </div>
+
+      {/* Leave Community Confirmation */}
+      {isLeaveDialogOpen && selectedCommunity && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-community-title"
+            className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-2xl"
+          >
+            <div className="mb-4 flex items-start justify-between">
+              <div>
+                <h2 id="leave-community-title" className="text-lg font-semibold text-foreground">
+                  Leave Community?
+                </h2>
+
+                <p className="mt-1 text-sm text-muted">
+                  Are you sure you want to leave{" "}
+                  <span className="font-semibold text-foreground">{selectedCommunity.name}</span>?
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsLeaveDialogOpen(false)}
+                disabled={isLeavingCommunity}
+                aria-label="Close dialog"
+                className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <p className="mb-5 text-xs text-muted">
+              You will need to join the community again if you want to participate in it later.
+            </p>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsLeaveDialogOpen(false)}
+                disabled={isLeavingCommunity}
+                className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLeaveCommunity}
+                disabled={isLeavingCommunity}
+                className="flex cursor-pointer items-center gap-2 rounded-md bg-danger px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isLeavingCommunity ? "Leaving..." : "Leave Community"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

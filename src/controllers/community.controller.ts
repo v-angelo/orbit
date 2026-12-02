@@ -7,8 +7,6 @@ import Community from "@/models/community.model";
 import CommunityMember from "@/models/community-member.model";
 import { createCommunitySchema } from "@/schemas/community.schema";
 
-import User from "@/models/user.model";
-
 export async function createCommunityController(request: NextRequest, userId: string) {
   try {
     const body = await request.json();
@@ -301,5 +299,50 @@ export async function discoverCommunitiesController(userId: string, page: number
     console.error("Discover communities error:", error);
 
     return NextResponse.json({ message: "Failed to discover communities" }, { status: 500 });
+  }
+}
+
+export async function leaveCommunityController(communityId: string, userId: string) {
+  try {
+    // Validate the MongoDB ObjectId
+    if (!mongoose.Types.ObjectId.isValid(communityId)) {
+      return NextResponse.json({ message: "Invalid community ID" }, { status: 400 });
+    }
+
+    await connectDB();
+
+    // Check whether the community exists
+    const community = await Community.findById(communityId);
+
+    if (!community) {
+      return NextResponse.json({ message: "Community not found" }, { status: 404 });
+    }
+
+    // Prevent the owner from leaving their own community
+    if (community.owner.toString() === userId) {
+      return NextResponse.json(
+        { message: "Community owners cannot leave their own community" },
+        { status: 403 },
+      );
+    }
+
+    // Find and delete the user's membership
+    const membership = await CommunityMember.findOneAndDelete({
+      community: communityId,
+      user: userId,
+    });
+
+    if (!membership) {
+      return NextResponse.json(
+        { message: "You are not a member of this community" },
+        { status: 404 },
+      );
+    }
+
+    return NextResponse.json({ message: "Successfully left community" }, { status: 200 });
+  } catch (error) {
+    console.error("Leave community error:", error);
+
+    return NextResponse.json({ message: "Failed to leave community" }, { status: 500 });
   }
 }
