@@ -4,7 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import { mockMessages } from "@/constants/mock-data";
 import type { MockMessage } from "@/constants/mock-data";
+
 import { getMyCommunities, type Community } from "@/services/community.service";
+import { getCommunityChannels, type Channel } from "@/services/channel.service";
 
 type ActiveDrawer = "channels" | "members" | null;
 
@@ -27,6 +29,10 @@ interface CommunityContextType {
   searchNavigationRequest: SearchNavigationRequest | null;
   isLoadingCommunities: boolean;
   communityError: string | null;
+  channels: Channel[];
+  isLoadingChannels: boolean;
+  channelError: string | null;
+  refreshChannels: (communityId?: string) => Promise<void>;
   requestSearchNavigation: (direction: SearchNavigationDirection) => void;
   setSearchQuery: (query: string) => void;
   refreshCommunities: (preferredCommunityId?: string) => Promise<void>;
@@ -52,7 +58,12 @@ interface CommunityProviderProps {
 export function CommunityProvider({ children }: CommunityProviderProps) {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState("");
-  const [selectedChannelId, setSelectedChannelId] = useState("general");
+
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [selectedChannelId, setSelectedChannelId] = useState("");
+
+  const [isLoadingChannels, setIsLoadingChannels] = useState(false);
+  const [channelError, setChannelError] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<Record<string, MockMessage[]>>(mockMessages);
   const [replyToMessage, setReplyToMessage] = useState<MockMessage | null>(null);
@@ -108,11 +119,64 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     }
   }, []);
 
+  // Refresh Channels
+  const refreshChannels = useCallback(
+    async (communityId?: string) => {
+      const targetCommunityId = communityId ?? selectedCommunityId;
+
+      if (!targetCommunityId) {
+        setChannels([]);
+        setSelectedChannelId("");
+        return;
+      }
+
+      setIsLoadingChannels(true);
+      setChannelError(null);
+
+      try {
+        const fetchedChannels = await getCommunityChannels(targetCommunityId);
+
+        setChannels(fetchedChannels);
+
+        setSelectedChannelId((currentId) => {
+          const currentChannelExists = fetchedChannels.some((channel) => channel.id === currentId);
+
+          if (currentChannelExists) return currentId;
+
+          const firstTextChannel = fetchedChannels.find((channel) => channel.type === "text");
+
+          return firstTextChannel?.id ?? fetchedChannels[0]?.id ?? "";
+        });
+
+        setMessages((previousMessages) => {
+          const updatedMessages = { ...previousMessages };
+
+          fetchedChannels.forEach((channel) => {
+            if (!updatedMessages[channel.id] && mockMessages[channel.name]) {
+              updatedMessages[channel.id] = mockMessages[channel.name];
+            }
+          });
+
+          return updatedMessages;
+        });
+      } catch (error) {
+        console.error("Fetch channels error:", error);
+        setChannels([]);
+        setSelectedChannelId("");
+        setChannelError(error instanceof Error ? error.message : "Unable to load channels.");
+      } finally {
+        setIsLoadingChannels(false);
+      }
+    },
+    [selectedCommunityId],
+  );
+
   useEffect(() => {
-    setSelectedChannelId("general");
     setReplyToMessage(null);
     setSearchQuery("");
-  }, [selectedCommunityId]);
+
+    void refreshChannels();
+  }, [refreshChannels]);
 
   useEffect(() => {
     void refreshCommunities();
@@ -142,6 +206,10 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
   };
 
   const selectChannel = (channelId: string) => {
+    const channelExists = channels.some((channel) => channel.id === channelId);
+
+    if (!channelExists) return;
+
     setSelectedChannelId(channelId);
     setReplyToMessage(null);
     setSearchQuery("");
@@ -295,6 +363,10 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
         searchNavigationRequest,
         isLoadingCommunities,
         communityError,
+        channels,
+        isLoadingChannels,
+        channelError,
+        refreshChannels,
         requestSearchNavigation,
         setSearchQuery,
         refreshCommunities,

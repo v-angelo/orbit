@@ -149,3 +149,11 @@ export async function leaveCommunity(communityId: string): Promise<void> {
 
   await handleResponse<{ message: string }>(response);
 }
+
+export async function deleteCommunity(communityId: string): Promise<void> {
+  const response = await fetch(`/api/communities/${communityId}`, {
+    method: "DELETE",
+  });
+
+  await handleResponse<{ message: string }>(response);
+}

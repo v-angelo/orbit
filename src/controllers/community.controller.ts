@@ -372,3 +372,52 @@ export async function leaveCommunityController(communityId: string, userId: stri
     return NextResponse.json({ message: "Failed to leave community" }, { status: 500 });
   }
 }
+
+export async function deleteCommunityController(communityId: string, userId: string) {
+  try {
+    // Validate the MongoDB ObjectId
+    if (!mongoose.Types.ObjectId.isValid(communityId)) {
+      return NextResponse.json({ message: "Invalid community ID" }, { status: 400 });
+    }
+
+    await connectDB();
+
+    // Check whether the community exists
+    const community = await Community.findById(communityId);
+
+    if (!community) {
+      return NextResponse.json({ message: "Community not found" }, { status: 404 });
+    }
+
+    // Only the owner can delete the community
+    if (community.owner.toString() !== userId) {
+      return NextResponse.json(
+        { message: "Only the community owner can delete this community" },
+        { status: 403 },
+      );
+    }
+
+    const session = await mongoose.startSession();
+
+    try {
+      await session.withTransaction(async () => {
+        // Delete all channels belonging to this community
+        await Channel.deleteMany({ community: communityId }, { session });
+
+        // Delete all memberships belonging to this community
+        await CommunityMember.deleteMany({ community: communityId }, { session });
+
+        // Finally, delete the community itself
+        await Community.deleteOne({ _id: communityId }, { session });
+      });
+
+      return NextResponse.json({ message: "Community deleted successfully" }, { status: 200 });
+    } finally {
+      await session.endSession();
+    }
+  } catch (error) {
+    console.error("Delete community error:", error);
+
+    return NextResponse.json({ message: "Failed to delete community" }, { status: 500 });
+  }
+}

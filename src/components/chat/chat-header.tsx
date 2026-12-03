@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { Hash, Inbox, Menu, Pin, Search, UsersRound, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { communities as mockCommunities } from "@/constants/mock-data";
 import { useCommunity } from "@/context/community-context";
 
 export default function ChatHeader() {
   const {
     communities,
+    channels,
     selectedCommunityId,
     selectedChannelId,
     isLoadingCommunities,
@@ -25,10 +25,7 @@ export default function ChatHeader() {
 
   const selectedCommunity = communities.find((community) => community.id === selectedCommunityId);
 
-  // Temporary channel data until the channel API is integrated.
-  const mockChannels = mockCommunities[0]?.channels ?? [];
-
-  const selectedChannel = mockChannels.find((channel) => channel.id === selectedChannelId);
+  const selectedChannel = channels.find((channel) => channel.id === selectedChannelId);
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -79,7 +76,7 @@ export default function ChatHeader() {
 
         <div className="min-w-0">
           <h1 className="truncate font-semibold text-foreground">
-            {selectedChannel?.name ?? "general"}
+            {selectedChannel?.name ?? "Select a channel"}{" "}
           </h1>
         </div>
 
