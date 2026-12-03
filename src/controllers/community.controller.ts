@@ -5,6 +5,8 @@ import connectDB from "@/lib/mongodb";
 
 import Community from "@/models/community.model";
 import CommunityMember from "@/models/community-member.model";
+import Channel from "@/models/channel.model";
+
 import { createCommunitySchema } from "@/schemas/community.schema";
 
 export async function createCommunityController(request: NextRequest, userId: string) {
@@ -30,6 +32,7 @@ export async function createCommunityController(request: NextRequest, userId: st
       let createdCommunity: InstanceType<typeof Community> | null = null;
 
       await session.withTransaction(async () => {
+        // Create the community
         const [community] = await Community.create(
           [
             {
@@ -40,6 +43,7 @@ export async function createCommunityController(request: NextRequest, userId: st
           { session },
         );
 
+        // Add the creator as an admin
         await CommunityMember.create(
           [
             {
@@ -49,6 +53,28 @@ export async function createCommunityController(request: NextRequest, userId: st
             },
           ],
           { session },
+        );
+
+        // Create default channels
+        await Channel.create(
+          [
+            {
+              community: community._id,
+              name: "general",
+              type: "text",
+              position: 0,
+            },
+            {
+              community: community._id,
+              name: "lounge",
+              type: "voice",
+              position: 0,
+            },
+          ],
+          {
+            session,
+            ordered: true,
+          },
         );
 
         createdCommunity = community;
