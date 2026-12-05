@@ -2,26 +2,28 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, Hash, Headphones, LogOut, Plus, Power, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/context/auth-context";
 import { useCommunity } from "@/context/community-context";
 
 import { deleteCommunity, leaveCommunity } from "@/services/community.service";
+import {
+  createChannel,
+  updateChannel,
+  deleteChannel,
+  type Channel,
+} from "@/services/channel.service";
 
-type UserStatus = "online" | "idle" | "busy" | "invisible";
+import CommunityHeader from "@/components/layout/channel-sidebar/community-header";
+import ChannelList from "@/components/layout/channel-sidebar/channel-list";
+import UserPanel from "@/components/layout/channel-sidebar/user-panel";
 
-const statusOptions: {
-  id: UserStatus;
-  label: string;
-  color: string;
-}[] = [
-  { id: "online", label: "Online", color: "bg-success" },
-  { id: "idle", label: "Idle", color: "bg-warning" },
-  { id: "busy", label: "Don't Disturb", color: "bg-danger" },
-  { id: "invisible", label: "Invisible", color: "bg-muted" },
-];
+import CreateChannelDialog from "@/components/layout/channel-sidebar/dialogs/create-channel-dialog";
+import LeaveCommunityDialog from "@/components/layout/channel-sidebar/dialogs/leave-community-dialog";
+import DeleteCommunityDialog from "@/components/layout/channel-sidebar/dialogs/delete-community-dialog";
+import RenameChannelDialog from "@/components/layout/channel-sidebar/dialogs/rename-channel-dialog";
+import DeleteChannelDialog from "@/components/layout/channel-sidebar/dialogs/delete-channel-dialog";
 
 export default function ChannelSidebar() {
   const router = useRouter();
@@ -42,32 +44,126 @@ export default function ChannelSidebar() {
     refreshCommunities,
   } = useCommunity();
 
-  const [status, setStatus] = useState<UserStatus>("online");
-  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
-  const [hasAvatarError, setHasAvatarError] = useState(false);
-
-  const [isCommunityMenuOpen, setIsCommunityMenuOpen] = useState(false);
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
   const [isLeavingCommunity, setIsLeavingCommunity] = useState(false);
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeletingCommunity, setIsDeletingCommunity] = useState(false);
 
+  const [isCreateChannelDialogOpen, setIsCreateChannelDialogOpen] = useState(false);
+  const [newChannelType, setNewChannelType] = useState<"text" | "voice">("text");
+  const [isCreatingChannel, setIsCreatingChannel] = useState(false);
+
+  const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
+  const [isRenamingChannel, setIsRenamingChannel] = useState(false);
+
+  const [deletingChannel, setDeletingChannel] = useState<Channel | null>(null);
+  const [isDeletingChannel, setIsDeletingChannel] = useState(false);
+
   const selectedCommunity = communities.find((community) => community.id === selectedCommunityId);
 
-  const textChannels = channels.filter((channel) => channel.type === "text");
-
-  const voiceChannels = channels.filter((channel) => channel.type === "voice");
-
-  const currentStatus = statusOptions.find((option) => option.id === status)!;
-
-  const displayName = user?.displayName || user?.username || "User";
+  const canManageChannels = Boolean(
+    selectedCommunity?.isOwner ||
+    selectedCommunity?.role === "admin" ||
+    selectedCommunity?.role === "moderator",
+  );
 
   const handleChannelSelect = (channelId: string) => {
     selectChannel(channelId);
 
     if (pathname === "/settings") {
       window.dispatchEvent(new Event("orbit:settings-exit"));
+    }
+  };
+
+  const handleCreateChannel = async (name: string, type: "text" | "voice") => {
+    if (!selectedCommunity || !canManageChannels) return;
+
+    setIsCreatingChannel(true);
+
+    try {
+      await createChannel(selectedCommunity.id, {
+        name,
+        type,
+      });
+
+      await refreshChannels();
+
+      setIsCreateChannelDialogOpen(false);
+
+      toast.success(`#${name} channel created successfully.`);
+    } catch (error) {
+      console.error("Create channel error:", error);
+
+      toast.error(
+        error instanceof Error ? error.message : "Unable to create channel. Please try again.",
+      );
+    } finally {
+      setIsCreatingChannel(false);
+    }
+  };
+
+  const handleRenameChannel = async (name: string) => {
+    if (!selectedCommunity || !editingChannel || !canManageChannels) return;
+
+    setIsRenamingChannel(true);
+
+    try {
+      await updateChannel(selectedCommunity.id, editingChannel.id, {
+        name,
+      });
+
+      await refreshChannels();
+
+      setEditingChannel(null);
+
+      toast.success(`#${name} channel renamed successfully.`);
+    } catch (error) {
+      console.error("Rename channel error:", error);
+
+      toast.error(
+        error instanceof Error ? error.message : "Unable to rename channel. Please try again.",
+      );
+    } finally {
+      setIsRenamingChannel(false);
+    }
+  };
+
+  const handleDeleteChannel = async () => {
+    if (!selectedCommunity || !deletingChannel || !canManageChannels) return;
+
+    setIsDeletingChannel(true);
+
+    try {
+      const channelToDelete = deletingChannel;
+
+      await deleteChannel(selectedCommunity.id, channelToDelete.id);
+
+      // If the deleted channel was selected, select another available channel.
+      if (selectedChannelId === channelToDelete.id) {
+        const fallbackChannel =
+          channels.find(
+            (channel) => channel.id !== channelToDelete.id && channel.type === "text",
+          ) ?? channels.find((channel) => channel.id !== channelToDelete.id);
+
+        if (fallbackChannel) {
+          selectChannel(fallbackChannel.id);
+        }
+      }
+
+      await refreshChannels();
+
+      setDeletingChannel(null);
+
+      toast.success(`#${channelToDelete.name} channel deleted successfully.`);
+    } catch (error) {
+      console.error("Delete channel error:", error);
+
+      toast.error(
+        error instanceof Error ? error.message : "Unable to delete channel. Please try again.",
+      );
+    } finally {
+      setIsDeletingChannel(false);
     }
   };
 
@@ -83,7 +179,6 @@ export default function ChannelSidebar() {
       await refreshCommunities();
 
       setIsLeaveDialogOpen(false);
-      setIsCommunityMenuOpen(false);
 
       toast.success(`You left ${communityName}.`);
     } catch (error) {
@@ -111,7 +206,6 @@ export default function ChannelSidebar() {
       await refreshCommunities();
 
       setIsDeleteDialogOpen(false);
-      setIsCommunityMenuOpen(false);
 
       toast.success(`${communityName} was deleted successfully.`);
     } catch (error) {
@@ -143,150 +237,30 @@ export default function ChannelSidebar() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col border-r border-border bg-surface">
-      {/* Community Header */}
-      <div className="relative flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-semibold text-foreground">
-            {isLoadingCommunities
-              ? "Loading communities..."
-              : (selectedCommunity?.name ?? "No community selected")}
-          </span>
-        </div>
+      <CommunityHeader
+        community={selectedCommunity}
+        isLoading={isLoadingCommunities}
+        onLeave={() => setIsLeaveDialogOpen(true)}
+        onDelete={() => setIsDeleteDialogOpen(true)}
+      />
 
-        {selectedCommunity && (
-          <button
-            type="button"
-            onClick={() => setIsCommunityMenuOpen((previous) => !previous)}
-            aria-label="Community options"
-            aria-expanded={isCommunityMenuOpen}
-            aria-haspopup="true"
-            className="shrink-0 cursor-pointer rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-          >
-            <ChevronDown
-              size={17}
-              className={`transition-transform ${isCommunityMenuOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-        )}
-
-        {/* Community Dropdown */}
-        {isCommunityMenuOpen && selectedCommunity && (
-          <div className="absolute top-full right-3 left-3 z-40 mt-1 rounded-lg border border-border bg-surface-elevated p-1.5 shadow-xl">
-            {selectedCommunity.isOwner ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCommunityMenuOpen(false);
-                  setIsDeleteDialogOpen(true);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm text-danger transition-colors hover:bg-danger/10"
-              >
-                <Trash2 size={16} />
-                <span>Delete Community</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCommunityMenuOpen(false);
-                  setIsLeaveDialogOpen(true);
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm text-danger transition-colors hover:bg-danger/10"
-              >
-                <LogOut size={16} />
-                <span>Leave Community</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Channels */}
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {selectedCommunity ? (
-          isLoadingChannels ? (
-            <p className="px-2 py-4 text-sm text-muted">Loading channels...</p>
-          ) : channelError ? (
-            <div className="space-y-2 px-2 py-4">
-              <p className="text-sm text-danger">{channelError}</p>
-
-              <button
-                type="button"
-                onClick={() => void refreshChannels()}
-                className="text-xs font-medium text-accent hover:underline"
-              >
-                Try again
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* Text Channels */}
-              <section>
-                <div className="mb-2 flex items-center justify-between px-2">
-                  <h2 className="text-xs font-semibold tracking-wider text-muted">TEXT CHANNELS</h2>
-
-                  <Plus size={15} className="cursor-pointer text-muted" />
-                </div>
-
-                <div className="space-y-1">
-                  {textChannels.map((channel) => {
-                    const isActive = selectedChannelId === channel.id;
-
-                    return (
-                      <button
-                        key={channel.id}
-                        type="button"
-                        onClick={() => handleChannelSelect(channel.id)}
-                        aria-pressed={isActive}
-                        className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
-                          isActive
-                            ? "bg-accent-soft text-accent"
-                            : "text-muted hover:bg-surface-hover hover:text-foreground"
-                        }`}
-                      >
-                        <Hash size={17} />
-                        <span className="truncate">{channel.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Voice Channels */}
-              <section>
-                <div className="mb-2 flex items-center justify-between px-2">
-                  <h2 className="text-xs font-semibold tracking-wider text-muted">
-                    VOICE CHANNELS
-                  </h2>
-
-                  <Plus size={15} className="cursor-pointer text-muted" />
-                </div>
-
-                <div className="space-y-1">
-                  {voiceChannels.map((channel) => (
-                    <button
-                      key={channel.id}
-                      type="button"
-                      onClick={() => handleChannelSelect(channel.id)}
-                      aria-pressed={selectedChannelId === channel.id}
-                      className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
-                        selectedChannelId === channel.id
-                          ? "bg-accent-soft text-accent"
-                          : "text-muted hover:bg-surface-hover hover:text-foreground"
-                      }`}
-                    >
-                      <Headphones size={17} />
-                      <span className="truncate">{channel.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              {channels.length === 0 && (
-                <p className="px-2 text-xs text-muted">No channels available.</p>
-              )}
-            </>
-          )
+          <ChannelList
+            channels={channels}
+            selectedChannelId={selectedChannelId}
+            isLoading={isLoadingChannels}
+            error={channelError}
+            canManageChannels={canManageChannels}
+            onSelectChannel={handleChannelSelect}
+            onCreateChannel={(type) => {
+              setNewChannelType(type);
+              setIsCreateChannelDialogOpen(true);
+            }}
+            onEditChannel={setEditingChannel}
+            onDeleteChannel={setDeletingChannel}
+            onRetry={() => void refreshChannels()}
+          />
         ) : (
           <div className="px-2 py-4 text-sm text-muted">
             {isLoadingCommunities
@@ -296,222 +270,57 @@ export default function ChannelSidebar() {
         )}
       </div>
 
-      {/* Current User */}
-      <div className="flex shrink-0 items-center gap-2 border-t border-border p-3">
-        {/* Avatar */}
-        <div className="relative flex size-15 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-accent-soft text-sm font-semibold text-accent">
-          {user?.avatar && !hasAvatarError ? (
-            <img
-              key={user.avatar}
-              src={user.avatar}
-              alt={`${displayName}'s avatar`}
-              className="size-full object-cover"
-              onError={() => setHasAvatarError(true)}
-            />
-          ) : (
-            <span className="text-xl">
-              {user?.displayName
-                ?.trim()
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((name) => name.charAt(0).toUpperCase())
-                .join("") ?? "U"}
-            </span>
-          )}
-        </div>
+      <UserPanel
+        avatar={user?.avatar}
+        displayName={user?.displayName || user?.username || "User"}
+        username={user?.username}
+        isSigningOut={isSigningOut}
+        onLogout={handleLogout}
+      />
 
-        {/* User Information */}
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground">{displayName}</p>
+      {selectedCommunity && (
+        <>
+          <CreateChannelDialog
+            isOpen={isCreateChannelDialogOpen}
+            communityName={selectedCommunity.name}
+            initialType={newChannelType}
+            isCreating={isCreatingChannel}
+            onClose={() => setIsCreateChannelDialogOpen(false)}
+            onSubmit={handleCreateChannel}
+          />
 
-          <p className="truncate text-xs text-muted">@{user?.username ?? "username"}</p>
+          <LeaveCommunityDialog
+            isOpen={isLeaveDialogOpen}
+            communityName={selectedCommunity.name}
+            isLeaving={isLeavingCommunity}
+            onClose={() => setIsLeaveDialogOpen(false)}
+            onConfirm={handleLeaveCommunity}
+          />
 
-          {/* Status Selector */}
-          <div className="relative mt-1">
-            <button
-              type="button"
-              onClick={() => setIsStatusMenuOpen((current) => !current)}
-              aria-expanded={isStatusMenuOpen}
-              aria-haspopup="true"
-              className="flex items-center gap-1.5 text-xs text-muted transition-colors hover:text-foreground"
-            >
-              <span className={`size-2 rounded-full ${currentStatus.color}`} />
-              <span>{currentStatus.label}</span>
+          <DeleteCommunityDialog
+            isOpen={isDeleteDialogOpen}
+            communityName={selectedCommunity.name}
+            isDeleting={isDeletingCommunity}
+            onClose={() => setIsDeleteDialogOpen(false)}
+            onConfirm={handleDeleteCommunity}
+          />
 
-              <ChevronDown
-                size={12}
-                className={`transition-transform ${isStatusMenuOpen ? "rotate-180" : ""}`}
-              />
-            </button>
+          <RenameChannelDialog
+            isOpen={Boolean(editingChannel)}
+            channelName={editingChannel?.name ?? ""}
+            isRenaming={isRenamingChannel}
+            onClose={() => setEditingChannel(null)}
+            onSubmit={handleRenameChannel}
+          />
 
-            {isStatusMenuOpen && (
-              <div className="absolute bottom-full left-0 z-30 mb-2 w-44 rounded-lg border border-border bg-surface-elevated p-1.5 shadow-xl">
-                <p className="px-2.5 py-2 text-[10px] font-semibold tracking-wider text-muted">
-                  SET YOUR STATUS
-                </p>
-
-                {statusOptions.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => {
-                      setStatus(option.id);
-                      setIsStatusMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs transition-colors ${
-                      status === option.id
-                        ? "bg-accent-soft text-accent"
-                        : "text-muted hover:bg-surface-hover hover:text-foreground"
-                    }`}
-                  >
-                    <span className={`size-2.5 rounded-full ${option.color}`} />
-                    <span>{option.label}</span>
-
-                    {status === option.id && <span className="ml-auto text-accent">✓</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Logout */}
-        <button
-          type="button"
-          onClick={handleLogout}
-          disabled={isSigningOut}
-          aria-label="Log out"
-          title="Log out"
-          className="shrink-0 cursor-pointer rounded-md p-2 text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Power size={17} />
-        </button>
-      </div>
-
-      {/* Leave Community Confirmation */}
-      {isLeaveDialogOpen && selectedCommunity && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
-          role="presentation"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="leave-community-title"
-            className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-2xl"
-          >
-            <div className="mb-4 flex items-start justify-between">
-              <div>
-                <h2 id="leave-community-title" className="text-lg font-semibold text-foreground">
-                  Leave Community?
-                </h2>
-
-                <p className="mt-1 text-sm text-muted">
-                  Are you sure you want to leave{" "}
-                  <span className="font-semibold text-foreground">{selectedCommunity.name}</span>?
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsLeaveDialogOpen(false)}
-                disabled={isLeavingCommunity}
-                aria-label="Close dialog"
-                className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
-              >
-                <X size={17} />
-              </button>
-            </div>
-
-            <p className="mb-5 text-xs text-muted">
-              You will need to join the community again if you want to participate in it later.
-            </p>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsLeaveDialogOpen(false)}
-                disabled={isLeavingCommunity}
-                className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLeaveCommunity}
-                disabled={isLeavingCommunity}
-                className="flex cursor-pointer items-center gap-2 rounded-md bg-danger px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {isLeavingCommunity ? "Leaving..." : "Leave Community"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Delete Community Confirmation */}
-      {isDeleteDialogOpen && selectedCommunity && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
-          role="presentation"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-community-title"
-            className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-2xl"
-          >
-            <div className="mb-4 flex items-start justify-between">
-              <div>
-                <h2 id="delete-community-title" className="text-lg font-semibold text-foreground">
-                  Delete Community?
-                </h2>
-
-                <p className="mt-1 text-sm text-muted">
-                  Are you sure you want to permanently delete{" "}
-                  <span className="font-semibold text-foreground">{selectedCommunity.name}</span>?
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsDeleteDialogOpen(false)}
-                disabled={isDeletingCommunity}
-                aria-label="Close dialog"
-                className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
-              >
-                <X size={17} />
-              </button>
-            </div>
-
-            <p className="mb-5 text-xs text-danger">
-              This action cannot be undone. All community channels and membership records will also
-              be permanently deleted.
-            </p>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsDeleteDialogOpen(false)}
-                disabled={isDeletingCommunity}
-                className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDeleteCommunity}
-                disabled={isDeletingCommunity}
-                className="flex cursor-pointer items-center gap-2 rounded-md bg-danger px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <Trash2 size={15} />
-                {isDeletingCommunity ? "Deleting..." : "Delete Community"}
-              </button>
-            </div>
-          </div>
-        </div>
+          <DeleteChannelDialog
+            isOpen={Boolean(deletingChannel)}
+            channelName={deletingChannel?.name ?? ""}
+            isDeleting={isDeletingChannel}
+            onClose={() => setDeletingChannel(null)}
+            onConfirm={handleDeleteChannel}
+          />
+        </>
       )}
     </aside>
   );
