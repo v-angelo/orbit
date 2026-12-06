@@ -29,6 +29,11 @@ interface ApiErrorResponse {
   message?: string;
 }
 
+export interface ReorderChannelsInput {
+  type: "text" | "voice";
+  channelIds: string[];
+}
+
 export class ChannelApiError extends Error {
   status: number;
 
@@ -107,4 +112,20 @@ export async function deleteChannel(communityId: string, channelId: string): Pro
   });
 
   await handleResponse<{ message: string; channelId: string }>(response);
+}
+
+// Reorder channels
+export async function reorderChannels(
+  communityId: string,
+  input: ReorderChannelsInput,
+): Promise<void> {
+  const response = await fetch(`/api/communities/${communityId}/channels/reorder`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+  });
+
+  await handleResponse<{ message: string }>(response);
 }

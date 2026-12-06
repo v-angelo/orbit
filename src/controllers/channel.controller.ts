@@ -6,7 +6,11 @@ import connectDB from "@/lib/mongodb";
 import Channel from "@/models/channel.model";
 import Community from "@/models/community.model";
 import CommunityMember from "@/models/community-member.model";
-import { createChannelSchema, updateChannelSchema } from "@/schemas/channel.schema";
+import {
+  createChannelSchema,
+  reorderChannelsSchema,
+  updateChannelSchema,
+} from "@/schemas/channel.schema";
 
 export async function getCommunityChannelsController(communityId: string, userId: string) {
   try {
@@ -367,5 +371,114 @@ export async function deleteCommunityChannelController(
     console.error("Delete community channel error:", error);
 
     return NextResponse.json({ message: "Failed to delete channel" }, { status: 500 });
+  }
+}
+
+export async function reorderCommunityChannelsController(
+  request: NextRequest,
+  communityId: string,
+  userId: string,
+) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(communityId)) {
+      return NextResponse.json({ message: "Invalid community ID" }, { status: 400 });
+    }
+
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ message: "Invalid request body" }, { status: 400 });
+    }
+
+    const validation = reorderChannelsSchema.safeParse(body);
+
+    if (!validation.success) {
+      return NextResponse.json(
+        {
+          message: "Invalid channel order",
+          errors: validation.error.flatten().fieldErrors,
+        },
+        { status: 400 },
+      );
+    }
+
+    await connectDB();
+
+    // Check whether the community exists.
+    const community = await Community.findById(communityId).select("owner");
+
+    if (!community) {
+      return NextResponse.json({ message: "Community not found" }, { status: 404 });
+    }
+
+    // Check membership and permissions.
+    const membership = await CommunityMember.findOne({
+      community: communityId,
+      user: userId,
+    }).select("role");
+
+    if (!membership) {
+      return NextResponse.json(
+        { message: "You are not a member of this community" },
+        { status: 403 },
+      );
+    }
+
+    const isOwner = community.owner.toString() === userId;
+    const hasPermission = ["admin", "moderator"].includes(membership.role);
+
+    if (!isOwner && !hasPermission) {
+      return NextResponse.json(
+        { message: "You do not have permission to reorder channels" },
+        { status: 403 },
+      );
+    }
+
+    const { type, channelIds } = validation.data;
+
+    // Retrieve all channels of this type in this community.
+    const existingChannels = await Channel.find({
+      community: communityId,
+      type,
+    }).select("_id");
+
+    // Ensure the submitted IDs represent exactly this section's channels.
+    const existingIds = new Set(existingChannels.map((channel) => channel._id.toString()));
+
+    const submittedIds = new Set(channelIds);
+
+    const isValidOrder =
+      existingIds.size === submittedIds.size && channelIds.every((id) => existingIds.has(id));
+
+    if (!isValidOrder) {
+      return NextResponse.json(
+        { message: "The submitted channel order is invalid or outdated" },
+        { status: 400 },
+      );
+    }
+
+    // Update positions in the submitted order.
+    await Channel.bulkWrite(
+      channelIds.map((channelId, index) => ({
+        updateOne: {
+          filter: {
+            _id: channelId,
+            community: communityId,
+            type,
+          },
+          update: {
+            $set: { position: index },
+          },
+        },
+      })),
+    );
+
+    return NextResponse.json({ message: "Channels reordered successfully" }, { status: 200 });
+  } catch (error) {
+    console.error("Reorder community channels error:", error);
+
+    return NextResponse.json({ message: "Failed to reorder channels" }, { status: 500 });
   }
 }

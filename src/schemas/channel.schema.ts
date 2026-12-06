@@ -30,3 +30,16 @@ export const updateChannelSchema = z
   });
 
 export type UpdateChannelInput = z.infer<typeof updateChannelSchema>;
+
+export const reorderChannelsSchema = z
+  .object({
+    type: z.enum(["text", "voice"]),
+
+    channelIds: z.array(z.string().min(1)).min(1, "At least one channel is required"),
+  })
+  .refine((data) => new Set(data.channelIds).size === data.channelIds.length, {
+    message: "Channel IDs must be unique",
+    path: ["channelIds"],
+  });
+
+export type ReorderChannelsInput = z.infer<typeof reorderChannelsSchema>;

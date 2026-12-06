@@ -13,6 +13,7 @@ import {
   updateChannel,
   deleteChannel,
   type Channel,
+  reorderChannels,
 } from "@/services/channel.service";
 
 import CommunityHeader from "@/components/layout/channel-sidebar/community-header";
@@ -166,6 +167,29 @@ export default function ChannelSidebar() {
       setIsDeletingChannel(false);
     }
   };
+  const handleReorderChannels = async (type: "text" | "voice", channelIds: string[]) => {
+    if (!selectedCommunity || !canManageChannels) return;
+
+    try {
+      await reorderChannels(selectedCommunity.id, {
+        type,
+        channelIds,
+      });
+
+      await refreshChannels();
+    } catch (error) {
+      console.error("Reorder channels error:", error);
+
+      toast.error(
+        error instanceof Error ? error.message : "Unable to reorder channels. Please try again.",
+      );
+
+      // Restore the server's current order if saving failed.
+      await refreshChannels();
+
+      throw error;
+    }
+  };
 
   const handleLeaveCommunity = async () => {
     if (!selectedCommunity || selectedCommunity.isOwner) return;
@@ -258,6 +282,7 @@ export default function ChannelSidebar() {
               setIsCreateChannelDialogOpen(true);
             }}
             onEditChannel={setEditingChannel}
+            onReorderChannels={handleReorderChannels}
             onDeleteChannel={setDeletingChannel}
             onRetry={() => void refreshChannels()}
           />

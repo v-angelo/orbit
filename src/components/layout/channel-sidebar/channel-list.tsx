@@ -1,9 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Hash, Headphones, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import type { ComponentProps } from "react";
+
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+
+import { GripVertical, Hash, Headphones, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 
 import type { Channel } from "@/services/channel.service";
+
+type DragEndEvent = Parameters<
+  NonNullable<ComponentProps<typeof DragDropProvider>["onDragEnd"]>
+>[0];
 
 interface ChannelListProps {
   channels: Channel[];
@@ -15,33 +24,50 @@ interface ChannelListProps {
   onCreateChannel: (type: "text" | "voice") => void;
   onEditChannel: (channel: Channel) => void;
   onDeleteChannel: (channel: Channel) => void;
+  onReorderChannels: (type: "text" | "voice", channelIds: string[]) => Promise<void>;
   onRetry: () => void;
 }
 
-export default function ChannelList({
-  channels,
+interface SortableChannelItemProps {
+  channel: Channel;
+  index: number;
+  type: "text" | "voice";
+  selectedChannelId: string | null;
+  canManageChannels: boolean;
+  onSelectChannel: (channelId: string) => void;
+  onEditChannel: (channel: Channel) => void;
+  onDeleteChannel: (channel: Channel) => void;
+}
+
+function SortableChannelItem({
+  channel,
+  index,
+  type,
   selectedChannelId,
-  isLoading,
-  error,
   canManageChannels,
   onSelectChannel,
-  onCreateChannel,
   onEditChannel,
   onDeleteChannel,
-  onRetry,
-}: ChannelListProps) {
-  const [openMenuChannelId, setOpenMenuChannelId] = useState<string | null>(null);
+}: SortableChannelItemProps) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const textChannels = channels.filter((channel) => channel.type === "text");
-  const voiceChannels = channels.filter((channel) => channel.type === "voice");
+  const sortable = useSortable({
+    id: channel.id,
+    index,
+    group: type,
+    disabled: !canManageChannels,
+  });
+
+  const isActive = selectedChannelId === channel.id;
+  const Icon = type === "text" ? Hash : Headphones;
 
   useEffect(() => {
-    if (!openMenuChannelId) return;
+    if (!isMenuOpen) return;
 
     const handleOutsideClick = (event: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setOpenMenuChannelId(null);
+        setIsMenuOpen(false);
       }
     };
 
@@ -50,39 +76,43 @@ export default function ChannelList({
     return () => {
       document.removeEventListener("pointerdown", handleOutsideClick);
     };
-  }, [openMenuChannelId]);
+  }, [isMenuOpen]);
 
-  const renderChannel = (channel: Channel, type: "text" | "voice") => {
-    const isActive = selectedChannelId === channel.id;
-    const isMenuOpen = openMenuChannelId === channel.id;
-    const Icon = type === "text" ? Hash : Headphones;
+  return (
+    <div
+      ref={sortable.ref}
+      className={`group relative ${sortable.isDragging ? "z-10 opacity-60" : ""}`}
+    >
+      <button
+        type="button"
+        onClick={() => onSelectChannel(channel.id)}
+        aria-pressed={isActive}
+        className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
+          isActive
+            ? "bg-accent-soft text-accent"
+            : "text-muted hover:bg-surface-hover hover:text-foreground"
+        } ${canManageChannels ? "pr-16" : ""}`}
+      >
+        <Icon size={17} />
+        <span className="truncate">{channel.name}</span>
+      </button>
 
-    return (
-      <div key={channel.id} className="group relative">
-        <button
-          type="button"
-          onClick={() => onSelectChannel(channel.id)}
-          aria-pressed={isActive}
-          className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors ${
-            isActive
-              ? "bg-accent-soft text-accent"
-              : "text-muted hover:bg-surface-hover hover:text-foreground"
-          } ${canManageChannels ? "pr-9" : ""}`}
-        >
-          <Icon size={17} />
-          <span className="truncate">{channel.name}</span>
-        </button>
-
-        {canManageChannels && (
-          <div
-            ref={isMenuOpen ? menuRef : null}
-            className="absolute top-1/2 right-1.5 z-20 -translate-y-1/2"
+      {canManageChannels && (
+        <>
+          <button
+            ref={sortable.handleRef}
+            type="button"
+            aria-label={`Reorder ${channel.name}`}
+            title="Drag to reorder"
+            className="absolute top-1/2 right-8 -translate-y-1/2 cursor-grab rounded p-1 text-muted opacity-0 transition-colors group-hover:opacity-100 hover:bg-surface-hover hover:text-foreground active:cursor-grabbing"
           >
+            <GripVertical size={15} />
+          </button>
+
+          <div ref={menuRef} className="absolute top-1/2 right-1.5 z-20 -translate-y-1/2">
             <button
               type="button"
-              onClick={() =>
-                setOpenMenuChannelId((previous) => (previous === channel.id ? null : channel.id))
-              }
+              onClick={() => setIsMenuOpen((previous) => !previous)}
               aria-label={`Options for ${channel.name}`}
               aria-expanded={isMenuOpen}
               aria-haspopup="true"
@@ -98,7 +128,7 @@ export default function ChannelList({
                 <button
                   type="button"
                   onClick={() => {
-                    setOpenMenuChannelId(null);
+                    setIsMenuOpen(false);
                     onEditChannel(channel);
                   }}
                   className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
@@ -110,7 +140,7 @@ export default function ChannelList({
                 <button
                   type="button"
                   onClick={() => {
-                    setOpenMenuChannelId(null);
+                    setIsMenuOpen(false);
                     onDeleteChannel(channel);
                   }}
                   className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-danger transition-colors hover:bg-danger/10"
@@ -121,9 +151,72 @@ export default function ChannelList({
               </div>
             )}
           </div>
-        )}
-      </div>
-    );
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function ChannelList({
+  channels,
+  selectedChannelId,
+  isLoading,
+  error,
+  canManageChannels,
+  onSelectChannel,
+  onCreateChannel,
+  onEditChannel,
+  onDeleteChannel,
+  onReorderChannels,
+  onRetry,
+}: ChannelListProps) {
+  const [localChannels, setLocalChannels] = useState(channels);
+
+  // Keep local ordering synchronized with refreshed server data.
+  useEffect(() => {
+    setLocalChannels(channels);
+  }, [channels]);
+
+  const textChannels = localChannels.filter((channel) => channel.type === "text");
+  const voiceChannels = localChannels.filter((channel) => channel.type === "voice");
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    if (event.canceled) return;
+
+    const { source } = event.operation;
+
+    if (!isSortable(source)) return;
+
+    const { initialIndex, index, initialGroup, group } = source;
+
+    // Only allow reordering within the same section.
+    if (initialGroup !== group) return;
+
+    if (group !== "text" && group !== "voice") return;
+
+    if (initialIndex === index) return;
+
+    const type = group;
+
+    const sectionChannels = localChannels.filter((channel) => channel.type === type);
+
+    const reorderedSection = [...sectionChannels];
+    const [movedChannel] = reorderedSection.splice(initialIndex, 1);
+
+    reorderedSection.splice(index, 0, movedChannel);
+
+    const nextChannels = [
+      ...localChannels.filter((channel) => channel.type !== type),
+      ...reorderedSection,
+    ];
+
+    const channelIds = reorderedSection.map((channel) => channel.id);
+
+    setLocalChannels(nextChannels);
+
+    void onReorderChannels(type, channelIds).catch(() => {
+      setLocalChannels(channels);
+    });
   };
 
   const renderSection = (title: string, type: "text" | "voice", sectionChannels: Channel[]) => (
@@ -145,7 +238,19 @@ export default function ChannelList({
       </div>
 
       <div className="space-y-1">
-        {sectionChannels.map((channel) => renderChannel(channel, type))}
+        {sectionChannels.map((channel, index) => (
+          <SortableChannelItem
+            key={channel.id}
+            channel={channel}
+            index={index}
+            type={type}
+            selectedChannelId={selectedChannelId}
+            canManageChannels={canManageChannels}
+            onSelectChannel={onSelectChannel}
+            onEditChannel={onEditChannel}
+            onDeleteChannel={onDeleteChannel}
+          />
+        ))}
       </div>
     </section>
   );
@@ -171,11 +276,15 @@ export default function ChannelList({
   }
 
   return (
-    <div className="space-y-6">
-      {renderSection("TEXT CHANNELS", "text", textChannels)}
-      {renderSection("VOICE CHANNELS", "voice", voiceChannels)}
+    <DragDropProvider onDragEnd={handleDragEnd}>
+      <div className="space-y-6">
+        {renderSection("TEXT CHANNELS", "text", textChannels)}
+        {renderSection("VOICE CHANNELS", "voice", voiceChannels)}
 
-      {channels.length === 0 && <p className="px-2 text-xs text-muted">No channels available.</p>}
-    </div>
+        {localChannels.length === 0 && (
+          <p className="px-2 text-xs text-muted">No channels available.</p>
+        )}
+      </div>
+    </DragDropProvider>
   );
 }

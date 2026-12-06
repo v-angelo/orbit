@@ -11,6 +11,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "@dnd-kit/react": "^0.5.3",
     "bcryptjs": "^3.0.3",
     "jose": "^6.2.18",
     "lucide-react": "^1.70.0",
