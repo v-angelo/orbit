@@ -167,6 +167,7 @@ export default function ChannelSidebar() {
       setIsDeletingChannel(false);
     }
   };
+
   const handleReorderChannels = async (type: "text" | "voice", channelIds: string[]) => {
     if (!selectedCommunity || !canManageChannels) return;
 
