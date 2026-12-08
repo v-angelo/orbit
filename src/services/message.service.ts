@@ -1,0 +1,140 @@
+export interface MessageSender {
+  _id: string;
+  username: string;
+  displayName: string;
+  avatar: string;
+}
+
+export interface MessageReply {
+  _id: string;
+  content: string;
+  createdAt: string;
+  sender: MessageSender;
+}
+
+export interface Message {
+  _id: string;
+  content: string;
+  sender: MessageSender;
+  replyTo: MessageReply | null;
+  edited: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateMessageInput {
+  content: string;
+  replyTo?: string | null;
+}
+
+export interface UpdateMessageInput {
+  content: string;
+}
+
+interface MessagesResponse {
+  messages: Message[];
+}
+
+interface MessageResponse {
+  message: string;
+  data: Message;
+}
+
+interface ApiErrorResponse {
+  message?: string;
+}
+
+export class MessageApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "MessageApiError";
+    this.status = status;
+  }
+}
+
+async function handleResponse<T>(response: Response): Promise<T> {
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const errorData = data as ApiErrorResponse;
+
+    throw new MessageApiError(errorData.message || "Something went wrong", response.status);
+  }
+
+  return data as T;
+}
+
+// Get messages belonging to a channel
+export async function getChannelMessages(
+  communityId: string,
+  channelId: string,
+): Promise<Message[]> {
+  const response = await fetch(`/api/communities/${communityId}/channels/${channelId}/messages`, {
+    method: "GET",
+    cache: "no-store",
+  });
+
+  const data = await handleResponse<MessagesResponse>(response);
+
+  return data.messages;
+}
+
+// Send a message
+export async function sendMessage(
+  communityId: string,
+  channelId: string,
+  input: CreateMessageInput,
+): Promise<Message> {
+  const response = await fetch(`/api/communities/${communityId}/channels/${channelId}/messages`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+  });
+
+  const data = await handleResponse<MessageResponse>(response);
+
+  return data.data;
+}
+
+// Update a message
+export async function updateMessage(
+  communityId: string,
+  channelId: string,
+  messageId: string,
+  input: UpdateMessageInput,
+): Promise<Message> {
+  const response = await fetch(
+    `/api/communities/${communityId}/channels/${channelId}/messages/${messageId}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    },
+  );
+
+  const data = await handleResponse<MessageResponse>(response);
+
+  return data.data;
+}
+
+// Delete a message
+export async function deleteMessage(
+  communityId: string,
+  channelId: string,
+  messageId: string,
+): Promise<void> {
+  const response = await fetch(
+    `/api/communities/${communityId}/channels/${channelId}/messages/${messageId}`,
+    {
+      method: "DELETE",
+    },
+  );
+
+  await handleResponse<{ message: string; messageId: string }>(response);
+}
