@@ -33,6 +33,7 @@ export interface MockMessage {
   timestamp: string;
   content: string;
   avatar: "accent" | "neutral";
+  avatarUrl?: string;
   reactions: MockReaction[];
   isOwn: boolean;
   isEdited?: boolean;

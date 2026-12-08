@@ -58,6 +58,12 @@ export default function MessageItem({
   const [editContent, setEditContent] = useState(message.content);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
+  const [hasAvatarError, setHasAvatarError] = useState(false);
+
+  useEffect(() => {
+    setHasAvatarError(false);
+  }, [message.avatarUrl]);
+
   useEffect(() => {
     if (!isEditing && !isConfirmingDelete) return;
 
@@ -111,13 +117,22 @@ export default function MessageItem({
     >
       {/* Avatar */}
       <div
-        className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
+        className={`flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-semibold ${
           message.avatar === "accent"
             ? "bg-accent-soft text-accent"
             : "bg-surface-hover text-foreground"
         }`}
       >
-        {message.initials}
+        {message.avatarUrl && !hasAvatarError ? (
+          <img
+            src={message.avatarUrl}
+            alt={`${message.author}'s avatar`}
+            className="size-full object-cover"
+            onError={() => setHasAvatarError(true)}
+          />
+        ) : (
+          message.initials
+        )}
       </div>
 
       {/* Message Content */}
