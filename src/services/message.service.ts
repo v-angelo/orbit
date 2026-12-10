@@ -29,6 +29,12 @@ export interface Message {
   updatedAt: string;
 }
 
+export interface PaginatedMessages {
+  messages: Message[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface CreateMessageInput {
   content: string;
   replyTo?: string | null;
@@ -82,15 +88,23 @@ async function handleResponse<T>(response: Response): Promise<T> {
 export async function getChannelMessages(
   communityId: string,
   channelId: string,
-): Promise<Message[]> {
-  const response = await fetch(`/api/communities/${communityId}/channels/${channelId}/messages`, {
+  cursor?: string,
+): Promise<PaginatedMessages> {
+  const params = new URLSearchParams();
+
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+
+  const query = params.toString();
+  const url = `/api/communities/${communityId}/channels/${channelId}/messages${query ? `?${query}` : ""}`;
+
+  const response = await fetch(url, {
     method: "GET",
     cache: "no-store",
   });
 
-  const data = await handleResponse<MessagesResponse>(response);
-
-  return data.messages;
+  return handleResponse<PaginatedMessages>(response);
 }
 
 // Send a message

@@ -36,6 +36,7 @@ export interface MockMessage {
   avatarUrl?: string;
   reactions: MockReaction[];
   isOwn: boolean;
+  createdAt?: string;
   isEdited?: boolean;
   editedAt?: string;
   replyTo?: MockReply;

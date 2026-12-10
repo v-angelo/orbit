@@ -31,8 +31,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     }
 
     const { communityId, channelId } = await context.params;
+    const cursor = request.nextUrl.searchParams.get("cursor") ?? undefined;
 
-    return getCommunityChannelMessagesController(communityId, channelId, payload.userId);
+    return getCommunityChannelMessagesController(communityId, channelId, payload.userId, cursor);
   } catch (error) {
     console.error("Get messages route error:", error);
 

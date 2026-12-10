@@ -1,24 +1,66 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, ChevronUp, Hash } from "lucide-react";
 
 import { useCommunity } from "@/context/community-context";
-import MessageItem from "./messages/message-item";
+
+import MessageDateGroup, { type MessageDateGroupData } from "./message-list/message-date-group";
+import MessageEmptyState from "./message-list/message-empty-state";
+import MessageSearchNavigation from "./message-list/message-search-navigation";
+
+function getDateKey(value?: string) {
+  if (!value) return "unknown";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "unknown";
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
 
 export default function MessageList() {
-  const { selectedChannelId, messages, searchQuery, searchNavigationRequest } = useCommunity();
+  const {
+    selectedChannelId,
+    messages,
+    searchQuery,
+    searchNavigationRequest,
+    isLoadingMessages,
+    loadMoreMessages,
+    isLoadingMoreMessages,
+    hasMoreMessages,
+  } = useCommunity();
 
-  const messageEndRef = useRef<HTMLDivElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
   const lastHandledSearchNavigationId = useRef<number | null>(null);
+
+  const previousChannelIdRef = useRef(selectedChannelId);
+  const pendingChannelScrollRef = useRef<string | null>(null);
+  const hasStartedChannelLoadRef = useRef(false);
+
+  const previousLastMessageIdRef = useRef<string | null>(null);
+  const previousMessageCountRef = useRef(0);
+
+  const pendingScrollRef = useRef<{
+    channelId: string;
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
+
+  const loadMoreInProgressRef = useRef(false);
 
   const [activeMenuMessageId, setActiveMenuMessageId] = useState<string | null>(null);
   const [menuPlacement, setMenuPlacement] = useState<"above" | "below">("below");
 
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [activeSearchResultIndex, setActiveSearchResultIndex] = useState<number | null>(null);
+
+  const [isChannelReady, setIsChannelReady] = useState(true);
+  const [hasChannelAnimationCompleted, setHasChannelAnimationCompleted] = useState(true);
 
   const channelMessages = messages[selectedChannelId] ?? [];
 
@@ -32,15 +74,124 @@ export default function MessageList() {
       )
     : channelMessages;
 
-  // Scroll to the bottom when switching channels or receiving messages.
-  useEffect(() => {
-    if (channelMessages.length === 0) return;
+  const groupedMessages = filteredMessages.reduce<MessageDateGroupData[]>((groups, message) => {
+    const dateKey = getDateKey(message.createdAt);
 
-    messageEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
-  }, [selectedChannelId, channelMessages.length]);
+    let currentGroup = groups[groups.length - 1];
+
+    if (!currentGroup || currentGroup.dateKey !== dateKey) {
+      currentGroup = {
+        dateKey,
+        createdAt: message.createdAt,
+        messages: [],
+      };
+
+      groups.push(currentGroup);
+    }
+
+    currentGroup.messages.push(message);
+
+    return groups;
+  }, []);
+
+  const scrollToBottom = useCallback(() => {
+    const container = messageListRef.current;
+
+    if (!container) return;
+
+    container.scrollTop = container.scrollHeight;
+  }, []);
+
+  // Position the new channel at the bottom before making it visible.
+  useLayoutEffect(() => {
+    const channelChanged = previousChannelIdRef.current !== selectedChannelId;
+
+    if (channelChanged) {
+      previousChannelIdRef.current = selectedChannelId;
+      pendingChannelScrollRef.current = selectedChannelId;
+      hasStartedChannelLoadRef.current = false;
+
+      setIsChannelReady(false);
+      setHasChannelAnimationCompleted(false);
+
+      pendingScrollRef.current = null;
+      return;
+    }
+
+    if (pendingChannelScrollRef.current === selectedChannelId) {
+      if (isLoadingMessages) {
+        hasStartedChannelLoadRef.current = true;
+        return;
+      }
+
+      if (
+        !hasStartedChannelLoadRef.current ||
+        !hasChannelAnimationCompleted ||
+        isLoadingMoreMessages
+      ) {
+        return;
+      }
+
+      scrollToBottom();
+
+      pendingChannelScrollRef.current = null;
+      hasStartedChannelLoadRef.current = false;
+
+      previousLastMessageIdRef.current = channelMessages.at(-1)?.id ?? null;
+      previousMessageCountRef.current = channelMessages.length;
+
+      setIsChannelReady(true);
+      return;
+    }
+
+    if (isLoadingMessages || isLoadingMoreMessages || pendingScrollRef.current) {
+      return;
+    }
+
+    const lastMessageId = channelMessages.at(-1)?.id ?? null;
+
+    const isNewLatestMessage =
+      channelMessages.length > previousMessageCountRef.current &&
+      lastMessageId !== null &&
+      lastMessageId !== previousLastMessageIdRef.current;
+
+    if (isNewLatestMessage) {
+      scrollToBottom();
+    }
+
+    previousLastMessageIdRef.current = lastMessageId;
+    previousMessageCountRef.current = channelMessages.length;
+  }, [
+    selectedChannelId,
+    channelMessages,
+    isLoadingMessages,
+    isLoadingMoreMessages,
+    hasChannelAnimationCompleted,
+    scrollToBottom,
+  ]);
+
+  // Preserve the scroll position after older messages are prepended.
+  useLayoutEffect(() => {
+    const pendingScroll = pendingScrollRef.current;
+    const container = messageListRef.current;
+
+    if (!pendingScroll || !container) return;
+
+    if (pendingScroll.channelId !== selectedChannelId) {
+      pendingScrollRef.current = null;
+      return;
+    }
+
+    if (isLoadingMoreMessages) return;
+
+    const heightDifference = container.scrollHeight - pendingScroll.scrollHeight;
+
+    if (heightDifference > 0) {
+      container.scrollTop = pendingScroll.scrollTop + heightDifference;
+    }
+
+    pendingScrollRef.current = null;
+  }, [channelMessages.length, isLoadingMoreMessages, selectedChannelId]);
 
   // Reset search navigation when the channel or search query changes.
   useEffect(() => {
@@ -96,6 +247,7 @@ export default function MessageList() {
     setHighlightedMessageId(null);
   }, [selectedChannelId]);
 
+  // Toggle message menu.
   const handleToggleMenu = (messageId: string, button: HTMLButtonElement) => {
     if (activeMenuMessageId === messageId) {
       setActiveMenuMessageId(null);
@@ -117,6 +269,34 @@ export default function MessageList() {
     }
 
     setActiveMenuMessageId(messageId);
+  };
+
+  // Load older messages when the user scrolls near the top.
+  const handleScroll = () => {
+    const container = messageListRef.current;
+
+    if (
+      !container ||
+      normalizedQuery ||
+      !hasMoreMessages ||
+      isLoadingMoreMessages ||
+      loadMoreInProgressRef.current ||
+      container.scrollTop > 80
+    ) {
+      return;
+    }
+
+    loadMoreInProgressRef.current = true;
+
+    pendingScrollRef.current = {
+      channelId: selectedChannelId,
+      scrollHeight: container.scrollHeight,
+      scrollTop: container.scrollTop,
+    };
+
+    void loadMoreMessages().finally(() => {
+      loadMoreInProgressRef.current = false;
+    });
   };
 
   // Scroll to a specific message and highlight it.
@@ -177,127 +357,71 @@ export default function MessageList() {
   }, [searchNavigationRequest, normalizedQuery, handleNavigateSearchResult]);
 
   return (
-    <div ref={messageListRef} className="min-h-0 flex-1 overflow-y-auto px-5">
+    <div
+      ref={messageListRef}
+      onScroll={handleScroll}
+      className="min-h-0 flex-1 overflow-y-auto px-5"
+    >
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={selectedChannelId}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -5 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="flex min-h-full flex-col"
+          onAnimationComplete={() => {
+            if (pendingChannelScrollRef.current !== selectedChannelId) return;
+
+            setHasChannelAnimationCompleted(true);
+          }}
+          className={`flex min-h-full flex-col ${isChannelReady ? "visible" : "invisible"}`}
         >
           {filteredMessages.length > 0 ? (
             <div className="space-y-3">
-              {/* Search Results Count and Navigation */}
+              {!normalizedQuery && isLoadingMoreMessages && (
+                <div
+                  className="flex items-center justify-center gap-2 py-3 text-xs text-muted"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  Loading older messages...
+                </div>
+              )}
+
               {normalizedQuery && (
-                <div className="flex items-center justify-between gap-3 pt-3">
-                  <span className="text-xs text-muted">
-                    {filteredMessages.length}{" "}
-                    {filteredMessages.length === 1 ? "message" : "messages"} found
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted tabular-nums">
-                      {activeSearchResultIndex === null ? "—" : activeSearchResultIndex + 1} /{" "}
-                      {filteredMessages.length}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleNavigateSearchResult("previous")}
-                        aria-label="Previous search result"
-                        title="Previous result"
-                        className="flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-                      >
-                        <ChevronUp size={16} />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleNavigateSearchResult("next")}
-                        aria-label="Next search result"
-                        title="Next result"
-                        className="flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-                      >
-                        <ChevronDown size={16} />
-                      </button>
-                    </div>
-                  </div>
+                <div className="sticky top-0 z-20 bg-background">
+                  <MessageSearchNavigation
+                    resultCount={filteredMessages.length}
+                    activeResultIndex={activeSearchResultIndex}
+                    onNavigate={handleNavigateSearchResult}
+                  />
                 </div>
               )}
 
-              {!normalizedQuery && (
-                /* Date Divider */
-                <div className="my-4 flex items-center gap-4">
-                  <div className="h-px flex-1 bg-border" />
-                  <span className="text-xs text-muted">Today</span>
-                  <div className="h-px flex-1 bg-border" />
-                </div>
-              )}
-
-              {/* Messages */}
               <AnimatePresence initial={false}>
-                {filteredMessages.map((message) => (
-                  <motion.div
-                    key={message.id}
-                    layout
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8, scale: 0.98 }}
-                    transition={{ duration: 0.2, ease: "easeOut" }}
-                  >
-                    <MessageItem
-                      message={message}
-                      searchQuery={searchQuery}
-                      isMenuOpen={activeMenuMessageId === message.id}
-                      menuPlacement={menuPlacement}
-                      isHighlighted={highlightedMessageId === message.id}
-                      isOriginalAvailable={
-                        message.replyTo
-                          ? filteredMessages.some((item) => item.id === message.replyTo?.messageId)
-                          : false
-                      }
-                      onToggleMenu={(button) => handleToggleMenu(message.id, button)}
-                      onCloseMenu={() => setActiveMenuMessageId(null)}
-                      onJumpToMessage={handleJumpToMessage}
-                    />
-                  </motion.div>
+                {groupedMessages.map((group) => (
+                  <MessageDateGroup
+                    key={group.dateKey}
+                    group={group}
+                    allMessages={filteredMessages}
+                    searchQuery={searchQuery}
+                    showDateDivider={!normalizedQuery}
+                    activeMenuMessageId={activeMenuMessageId}
+                    menuPlacement={menuPlacement}
+                    highlightedMessageId={highlightedMessageId}
+                    onToggleMenu={handleToggleMenu}
+                    onCloseMenu={() => setActiveMenuMessageId(null)}
+                    onJumpToMessage={handleJumpToMessage}
+                  />
                 ))}
               </AnimatePresence>
-
-              {/* Scroll Target */}
-              <div ref={messageEndRef} className="h-0" />
-            </div>
-          ) : normalizedQuery ? (
-            /* No Search Results */
-            <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-surface-hover text-muted">
-                <Hash size={26} />
-              </div>
-
-              <h2 className="mt-3 text-lg font-semibold text-foreground">No messages found</h2>
-
-              <p className="mt-2 max-w-sm text-sm text-muted">
-                No messages match "{searchQuery.trim()}" in this channel. Try another search term.
-              </p>
             </div>
           ) : (
-            /* Empty Channel State */
-            <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-accent-soft text-accent">
-                <Hash size={26} />
-              </div>
-
-              <h2 className="text-lg font-semibold text-foreground">
-                Welcome to the beginning of this channel!
-              </h2>
-
-              <p className="mt-2 max-w-sm text-sm text-muted">
-                This is the start of the conversation. Send a message to get things going.
-              </p>
-            </div>
+            <MessageEmptyState
+              isSearchResult={Boolean(normalizedQuery)}
+              searchQuery={searchQuery}
+            />
           )}
         </motion.div>
       </AnimatePresence>

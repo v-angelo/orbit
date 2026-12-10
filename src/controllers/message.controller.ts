@@ -15,11 +15,12 @@ import {
   updateMessageSchema,
 } from "@/schemas/message.schema";
 
-// GET: Retrieve messages from a community channel.
+// GET: Retrieve paginated messages from a community channel.
 export async function getCommunityChannelMessagesController(
   communityId: string,
   channelId: string,
   userId: string,
+  cursor?: string,
 ) {
   try {
     if (
@@ -27,6 +28,10 @@ export async function getCommunityChannelMessagesController(
       !mongoose.Types.ObjectId.isValid(channelId)
     ) {
       return NextResponse.json({ message: "Invalid community or channel ID" }, { status: 400 });
+    }
+
+    if (cursor && !mongoose.Types.ObjectId.isValid(cursor)) {
+      return NextResponse.json({ message: "Invalid message cursor" }, { status: 400 });
     }
 
     await connectDB();
@@ -65,12 +70,18 @@ export async function getCommunityChannelMessagesController(
       );
     }
 
-    const messages = await Message.find({
+    const query: Record<string, unknown> = {
       community: communityId,
       channel: channelId,
-    })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(50)
+    };
+
+    if (cursor) {
+      query._id = { $lt: new mongoose.Types.ObjectId(cursor) };
+    }
+
+    const messages = await Message.find(query)
+      .sort({ _id: -1 })
+      .limit(51)
       .populate("sender", "username displayName avatar")
       .populate({
         path: "replyTo",
@@ -82,7 +93,10 @@ export async function getCommunityChannelMessagesController(
       })
       .lean();
 
-    const formattedMessages = messages.reverse().map((message) => ({
+    const hasMore = messages.length > 50;
+    const paginatedMessages = messages.slice(0, 50).reverse();
+
+    const formattedMessages = paginatedMessages.map((message) => ({
       ...message,
       reactions: (message.reactions ?? [])
         .filter((reaction: IMessageReaction) => reaction.users.length > 0)
@@ -93,7 +107,14 @@ export async function getCommunityChannelMessagesController(
         })),
     }));
 
-    return NextResponse.json({ messages: formattedMessages }, { status: 200 });
+    return NextResponse.json(
+      {
+        messages: formattedMessages,
+        nextCursor: hasMore ? (paginatedMessages[0]?._id.toString() ?? null) : null,
+        hasMore,
+      },
+      { status: 200 },
+    );
   } catch (error) {
     console.error("Get community channel messages error:", error);
 

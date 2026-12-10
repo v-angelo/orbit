@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { MockMessage } from "@/constants/mock-data";
 import type { Channel } from "@/services/channel.service";
@@ -45,6 +45,7 @@ function mapBackendMessage(
       hour: "2-digit",
       minute: "2-digit",
     }),
+    createdAt: message.createdAt,
     content: message.content,
     avatar: message.sender._id === currentUserId ? "accent" : "neutral",
     avatarUrl: message.sender.avatar || undefined,
@@ -76,6 +77,15 @@ export function useMessageData({ communityId, channelId, channels, userId }: Use
 
   const selectedChannel = channels.find((channel) => channel.id === channelId);
 
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [isLoadingMoreMessages, setIsLoadingMoreMessages] = useState(false);
+
+  const isLoadingMoreRef = useRef(false);
+  const activeChannelRef = useRef(channelId);
+
+  activeChannelRef.current = channelId;
+
   const refreshMessages = useCallback(async () => {
     if (!communityId || !channelId || !userId) {
       setIsLoadingMessages(false);
@@ -94,11 +104,14 @@ export function useMessageData({ communityId, channelId, channels, userId }: Use
     setMessageError(null);
 
     try {
-      const fetchedMessages = await getChannelMessages(communityId, channelId);
+      const fetchedPage = await getChannelMessages(communityId, channelId);
+
+      setNextCursor(fetchedPage.nextCursor);
+      setHasMoreMessages(fetchedPage.hasMore);
 
       setMessages((previousMessages) => ({
         ...previousMessages,
-        [channelId]: fetchedMessages.map((message) =>
+        [channelId]: fetchedPage.messages.map((message) =>
           mapBackendMessage(
             message,
             userId,
@@ -117,9 +130,84 @@ export function useMessageData({ communityId, channelId, channels, userId }: Use
     }
   }, [communityId, channelId, channels, userId]);
 
+  const loadMoreMessages = useCallback(async () => {
+    if (
+      !communityId ||
+      !channelId ||
+      !userId ||
+      !nextCursor ||
+      !hasMoreMessages ||
+      selectedChannel?.type !== "text" ||
+      isLoadingMoreRef.current
+    ) {
+      return;
+    }
+
+    const targetCommunityId = communityId;
+    const targetChannelId = channelId;
+    const targetCursor = nextCursor;
+
+    isLoadingMoreRef.current = true;
+    setIsLoadingMoreMessages(true);
+    setMessageError(null);
+
+    try {
+      const olderPage = await getChannelMessages(targetCommunityId, targetChannelId, targetCursor);
+
+      // Ignore results if the user has switched channels.
+      if (activeChannelRef.current !== targetChannelId) {
+        return;
+      }
+
+      setMessages((previousMessages) => {
+        const existingMessages = previousMessages[targetChannelId] ?? [];
+
+        const olderMessages = olderPage.messages.map((message) =>
+          mapBackendMessage(
+            message,
+            userId,
+            existingMessages.find((existing) => existing.id === message._id),
+          ),
+        );
+
+        // Older messages come first; existing messages follow.
+        const combinedMessages = [...olderMessages, ...existingMessages];
+
+        // Prevent duplicate messages.
+        const uniqueMessages = Array.from(
+          new Map(combinedMessages.map((message) => [message.id, message])).values(),
+        );
+
+        return {
+          ...previousMessages,
+          [targetChannelId]: uniqueMessages,
+        };
+      });
+
+      setNextCursor(olderPage.nextCursor);
+      setHasMoreMessages(olderPage.hasMore);
+    } catch (error) {
+      console.error("Load older messages error:", error);
+
+      if (activeChannelRef.current === targetChannelId) {
+        setMessageError(error instanceof Error ? error.message : "Unable to load older messages.");
+      }
+    } finally {
+      if (activeChannelRef.current === targetChannelId) {
+        isLoadingMoreRef.current = false;
+        setIsLoadingMoreMessages(false);
+      }
+    }
+  }, [communityId, channelId, userId, nextCursor, hasMoreMessages, selectedChannel]);
+
   // Automatically load messages when the selected text channel changes.
   useEffect(() => {
     let cancelled = false;
+
+    setNextCursor(null);
+    setHasMoreMessages(false);
+    setIsLoadingMoreMessages(false);
+    isLoadingMoreRef.current = false;
 
     const loadMessages = async () => {
       if (!communityId || !channelId || !userId || !selectedChannel) {
@@ -137,13 +225,16 @@ export function useMessageData({ communityId, channelId, channels, userId }: Use
       setMessageError(null);
 
       try {
-        const fetchedMessages = await getChannelMessages(communityId, channelId);
+        const fetchedPage = await getChannelMessages(communityId, channelId);
 
         if (cancelled) return;
 
+        setNextCursor(fetchedPage.nextCursor);
+        setHasMoreMessages(fetchedPage.hasMore);
+
         setMessages((previousMessages) => ({
           ...previousMessages,
-          [channelId]: fetchedMessages.map((message) =>
+          [channelId]: fetchedPage.messages.map((message) =>
             mapBackendMessage(
               message,
               userId,
@@ -340,8 +431,11 @@ export function useMessageData({ communityId, channelId, channels, userId }: Use
     messages,
     replyToMessage,
     isLoadingMessages,
+    isLoadingMoreMessages,
+    hasMoreMessages,
     messageError,
     refreshMessages,
+    loadMoreMessages,
     sendMessage,
     startReply,
     cancelReply,

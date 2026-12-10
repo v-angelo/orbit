@@ -41,6 +41,8 @@ interface CommunityContextType {
   channelError: string | null;
 
   isLoadingMessages: boolean;
+  isLoadingMoreMessages: boolean;
+  hasMoreMessages: boolean;
   messageError: string | null;
 
   refreshChannels: (communityId?: string) => Promise<void>;
@@ -56,6 +58,7 @@ interface CommunityContextType {
   sendMessage: (content: string) => Promise<void>;
   startReply: (messageId: string) => void;
   cancelReply: () => void;
+  loadMoreMessages: () => Promise<void>;
 
   openDrawer: (drawer: ActiveDrawer) => void;
   closeDrawer: () => void;
@@ -100,8 +103,11 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     messages,
     replyToMessage,
     isLoadingMessages,
+    isLoadingMoreMessages,
+    hasMoreMessages,
     messageError,
     refreshMessages,
+    loadMoreMessages,
     sendMessage,
     startReply,
     cancelReply,
@@ -192,6 +198,8 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     channelError,
 
     isLoadingMessages,
+    isLoadingMoreMessages,
+    hasMoreMessages,
     messageError,
 
     refreshChannels,
@@ -207,6 +215,7 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     sendMessage,
     startReply,
     cancelReply,
+    loadMoreMessages,
 
     openDrawer,
     closeDrawer,
