@@ -10,6 +10,7 @@ import {
   sendMessage as sendMessageRequest,
   updateMessage as updateMessageRequest,
   deleteMessage as deleteMessageRequest,
+  toggleMessageReaction as toggleMessageReactionRequest,
   type Message,
 } from "@/services/message.service";
 
@@ -47,7 +48,7 @@ function mapBackendMessage(
     content: message.content,
     avatar: message.sender._id === currentUserId ? "accent" : "neutral",
     avatarUrl: message.sender.avatar || undefined,
-    reactions: existingMessage?.reactions ?? [],
+    reactions: message.reactions ?? existingMessage?.reactions ?? [],
     isOwn: message.sender._id === currentUserId,
     ...(message.edited && {
       isEdited: true,
@@ -224,53 +225,40 @@ export function useMessageData({ communityId, channelId, channels, userId }: Use
     setReplyToMessage(null);
   }, []);
 
-  // Reactions remain local-only for now.
-  const toggleReaction = (messageId: string, emoji: string) => {
-    setMessages((previousMessages) => ({
-      ...previousMessages,
-      [channelId]: (previousMessages[channelId] ?? []).map((message) => {
-        if (message.id !== messageId) return message;
+  const toggleReaction = async (messageId: string, emoji: string) => {
+    if (!communityId || !channelId || !userId) {
+      return;
+    }
 
-        const existingReaction = message.reactions.find((reaction) => reaction.emoji === emoji);
+    const targetCommunityId = communityId;
+    const targetChannelId = channelId;
 
-        if (!existingReaction) {
-          return {
-            ...message,
-            reactions: [...message.reactions, { emoji, count: 1, reacted: true }],
-          };
-        }
+    setMessageError(null);
 
-        if (existingReaction.reacted) {
-          return {
-            ...message,
-            reactions: message.reactions
-              .map((reaction) =>
-                reaction.emoji === emoji
-                  ? {
-                      ...reaction,
-                      count: reaction.count - 1,
-                      reacted: false,
-                    }
-                  : reaction,
-              )
-              .filter((reaction) => reaction.count > 0),
-          };
-        }
+    try {
+      const reactions = await toggleMessageReactionRequest(
+        targetCommunityId,
+        targetChannelId,
+        messageId,
+        emoji,
+      );
 
-        return {
-          ...message,
-          reactions: message.reactions.map((reaction) =>
-            reaction.emoji === emoji
-              ? {
-                  ...reaction,
-                  count: reaction.count + 1,
-                  reacted: true,
-                }
-              : reaction,
-          ),
-        };
-      }),
-    }));
+      setMessages((previousMessages) => ({
+        ...previousMessages,
+        [targetChannelId]: (previousMessages[targetChannelId] ?? []).map((message) =>
+          message.id === messageId
+            ? {
+                ...message,
+                reactions,
+              }
+            : message,
+        ),
+      }));
+    } catch (error) {
+      console.error("Toggle reaction error:", error);
+
+      setMessageError(error instanceof Error ? error.message : "Unable to update reaction.");
+    }
   };
 
   const editMessage = async (messageId: string, content: string) => {

@@ -15,6 +15,8 @@ export const createMessageSchema = z.object({
     .default(null),
 });
 
+export type CreateMessageInput = z.infer<typeof createMessageSchema>;
+
 export const updateMessageSchema = z.object({
   content: z
     .string()
@@ -23,5 +25,14 @@ export const updateMessageSchema = z.object({
     .max(2000, "Message cannot exceed 2000 characters"),
 });
 
-export type CreateMessageInput = z.infer<typeof createMessageSchema>;
 export type UpdateMessageInput = z.infer<typeof updateMessageSchema>;
+
+export const toggleReactionSchema = z.object({
+  emoji: z
+    .string()
+    .trim()
+    .min(1, "Reaction emoji is required")
+    .max(32, "Reaction emoji cannot exceed 32 characters"),
+});
+
+export type ToggleReactionInput = z.infer<typeof toggleReactionSchema>;

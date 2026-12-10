@@ -1,14 +1,19 @@
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 
 import connectDB from "@/lib/mongodb";
 
 import Channel from "@/models/channel.model";
 import Community from "@/models/community.model";
 import CommunityMember from "@/models/community-member.model";
-import Message from "@/models/message.model";
+import Message, { type IMessageReaction } from "@/models/message.model";
 
-import { createMessageSchema, updateMessageSchema } from "@/schemas/message.schema";
+import {
+  createMessageSchema,
+  toggleReactionSchema,
+  updateMessageSchema,
+} from "@/schemas/message.schema";
 
 // GET: Retrieve messages from a community channel.
 export async function getCommunityChannelMessagesController(
@@ -77,7 +82,18 @@ export async function getCommunityChannelMessagesController(
       })
       .lean();
 
-    return NextResponse.json({ messages: messages.reverse() }, { status: 200 });
+    const formattedMessages = messages.reverse().map((message) => ({
+      ...message,
+      reactions: (message.reactions ?? [])
+        .filter((reaction: IMessageReaction) => reaction.users.length > 0)
+        .map((reaction: IMessageReaction) => ({
+          emoji: reaction.emoji,
+          count: reaction.users.length,
+          reacted: reaction.users.some((id) => id.toString() === userId),
+        })),
+    }));
+
+    return NextResponse.json({ messages: formattedMessages }, { status: 200 });
   } catch (error) {
     console.error("Get community channel messages error:", error);
 
@@ -364,5 +380,150 @@ export async function deleteMessageController(
     console.error("Delete message error:", error);
 
     return NextResponse.json({ message: "Failed to delete message" }, { status: 500 });
+  }
+}
+
+// POST: Toggle a reaction on an existing message.
+export async function toggleMessageReactionController(
+  request: NextRequest,
+  communityId: string,
+  channelId: string,
+  messageId: string,
+  userId: string,
+) {
+  try {
+    if (
+      !mongoose.Types.ObjectId.isValid(communityId) ||
+      !mongoose.Types.ObjectId.isValid(channelId) ||
+      !mongoose.Types.ObjectId.isValid(messageId)
+    ) {
+      return NextResponse.json(
+        { message: "Invalid community, channel, or message ID" },
+        { status: 400 },
+      );
+    }
+
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ message: "Invalid request body" }, { status: 400 });
+    }
+
+    const validation = toggleReactionSchema.safeParse(body);
+
+    if (!validation.success) {
+      return NextResponse.json(
+        {
+          message: "Invalid reaction data",
+          errors: z.treeifyError(validation.error),
+        },
+        { status: 400 },
+      );
+    }
+
+    await connectDB();
+
+    const community = await Community.findById(communityId);
+
+    if (!community) {
+      return NextResponse.json({ message: "Community not found" }, { status: 404 });
+    }
+
+    const membership = await CommunityMember.findOne({
+      community: communityId,
+      user: userId,
+    });
+
+    if (!membership) {
+      return NextResponse.json(
+        { message: "You are not a member of this community" },
+        { status: 403 },
+      );
+    }
+
+    const channel = await Channel.findOne({
+      _id: channelId,
+      community: communityId,
+    });
+
+    if (!channel) {
+      return NextResponse.json({ message: "Channel not found" }, { status: 404 });
+    }
+
+    if (channel.type !== "text") {
+      return NextResponse.json(
+        { message: "Reactions are only available in text channels" },
+        { status: 400 },
+      );
+    }
+
+    const message = await Message.findOne({
+      _id: messageId,
+      community: communityId,
+      channel: channelId,
+    });
+
+    if (!message) {
+      return NextResponse.json({ message: "Message not found" }, { status: 404 });
+    }
+
+    const { emoji } = validation.data;
+    const userAlreadyReacted = (message.reactions ?? []).some(
+      (reaction: IMessageReaction) =>
+        reaction.emoji === emoji && reaction.users.some((id) => id.toString() === userId),
+    );
+
+    if (userAlreadyReacted) {
+      const reaction = message.reactions.find((item: IMessageReaction) => item.emoji === emoji);
+
+      if (reaction) {
+        reaction.users = reaction.users.filter(
+          (id: mongoose.Types.ObjectId) => id.toString() !== userId,
+        );
+
+        if (reaction.users.length === 0) {
+          message.reactions = message.reactions.filter(
+            (item: IMessageReaction) => item.emoji !== emoji,
+          );
+        }
+      }
+    } else {
+      const reaction = message.reactions.find((item: IMessageReaction) => item.emoji === emoji);
+
+      if (reaction) {
+        reaction.users.push(new mongoose.Types.ObjectId(userId));
+      } else {
+        message.reactions.push({
+          emoji,
+          users: [new mongoose.Types.ObjectId(userId)],
+        });
+      }
+    }
+
+    await message.save();
+
+    const reactions = message.reactions
+      .filter((reaction: IMessageReaction) => reaction.users.length > 0)
+      .map((reaction: IMessageReaction) => ({
+        emoji: reaction.emoji,
+        count: reaction.users.length,
+        reacted: reaction.users.some((id) => id.toString() === userId),
+      }));
+
+    return NextResponse.json(
+      {
+        message: userAlreadyReacted
+          ? "Reaction removed successfully"
+          : "Reaction added successfully",
+        reactions,
+      },
+      { status: 200 },
+    );
+  } catch (error) {
+    console.error("Toggle message reaction error:", error);
+
+    return NextResponse.json({ message: "Failed to update message reaction" }, { status: 500 });
   }
 }

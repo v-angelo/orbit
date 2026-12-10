@@ -12,12 +12,19 @@ export interface MessageReply {
   sender: MessageSender;
 }
 
+export interface MessageReaction {
+  emoji: string;
+  count: number;
+  reacted: boolean;
+}
+
 export interface Message {
   _id: string;
   content: string;
   sender: MessageSender;
   replyTo: MessageReply | null;
   edited: boolean;
+  reactions: MessageReaction[];
   createdAt: string;
   updatedAt: string;
 }
@@ -38,6 +45,11 @@ interface MessagesResponse {
 interface MessageResponse {
   message: string;
   data: Message;
+}
+
+interface ReactionResponse {
+  message: string;
+  reactions: MessageReaction[];
 }
 
 interface ApiErrorResponse {
@@ -137,4 +149,27 @@ export async function deleteMessage(
   );
 
   await handleResponse<{ message: string; messageId: string }>(response);
+}
+
+// Toggle a message reaction
+export async function toggleMessageReaction(
+  communityId: string,
+  channelId: string,
+  messageId: string,
+  emoji: string,
+): Promise<MessageReaction[]> {
+  const response = await fetch(
+    `/api/communities/${communityId}/channels/${channelId}/messages/${messageId}/reactions`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ emoji }),
+    },
+  );
+
+  const data = await handleResponse<ReactionResponse>(response);
+
+  return data.reactions;
 }

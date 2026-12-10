@@ -1,5 +1,10 @@
 import mongoose, { Schema } from "mongoose";
 
+export interface IMessageReaction {
+  emoji: string;
+  users: mongoose.Types.ObjectId[];
+}
+
 export interface IMessage {
   community: mongoose.Types.ObjectId;
   channel: mongoose.Types.ObjectId;
@@ -7,7 +12,29 @@ export interface IMessage {
   content: string;
   replyTo: mongoose.Types.ObjectId | null;
   edited: boolean;
+  reactions: IMessageReaction[];
 }
+
+const reactionSchema = new Schema(
+  {
+    emoji: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 32,
+    },
+
+    users: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+  },
+  {
+    _id: false,
+  },
+);
 
 const messageSchema = new Schema<IMessage>(
   {
@@ -45,6 +72,11 @@ const messageSchema = new Schema<IMessage>(
     edited: {
       type: Boolean,
       default: false,
+    },
+
+    reactions: {
+      type: [reactionSchema],
+      default: [],
     },
   },
   {
