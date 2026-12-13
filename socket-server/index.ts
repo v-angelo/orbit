@@ -4,6 +4,8 @@ import { Server } from "socket.io";
 
 import connectDB from "../src/lib/mongodb";
 
+import { authenticateSocket } from "./middleware/authenticate";
+
 const PORT = Number(process.env.PORT) || 4000;
 
 const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
@@ -16,6 +18,8 @@ const io = new Server(httpServer, {
     methods: ["GET", "POST"],
   },
 });
+
+io.use(authenticateSocket);
 
 io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
