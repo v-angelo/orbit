@@ -5,6 +5,7 @@ import { Server } from "socket.io";
 import connectDB from "../src/lib/mongodb";
 
 import { authenticateSocket } from "./middleware/authenticate";
+import { registerChannelHandlers } from "./handlers/channel.handler";
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -23,6 +24,8 @@ io.use(authenticateSocket);
 
 io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
+
+  registerChannelHandlers(socket);
 
   socket.on("disconnect", (reason) => {
     console.log(`Socket disconnected: ${socket.id} (${reason})`);

@@ -12,6 +12,7 @@ import type { Community } from "@/services/community.service";
 import { useCommunityData } from "@/hooks/use-community-data";
 import { useChannelData } from "@/hooks/use-channel-data";
 import { useMessageData } from "@/hooks/use-message-data";
+import { useSocket } from "@/context/socket-context";
 
 type ActiveDrawer = "channels" | "members" | null;
 
@@ -77,6 +78,8 @@ interface CommunityProviderProps {
 
 export function CommunityProvider({ children }: CommunityProviderProps) {
   const { user } = useAuth();
+
+  const { socket, isConnected } = useSocket();
 
   // Community state and operations.
   const {
@@ -145,6 +148,36 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
   const closeDrawer = () => {
     setActiveDrawer(null);
   };
+
+  // Join the selected text channel whenever the socket or channel changes.
+  useEffect(() => {
+    if (!socket || !isConnected || !selectedCommunityId || !selectedChannelId) {
+      return;
+    }
+
+    const selectedTextChannel = channels.some(
+      (channel) => channel.id === selectedChannelId && channel.type === "text",
+    );
+
+    if (!selectedTextChannel) {
+      return;
+    }
+
+    socket.emit(
+      "channel:join",
+      {
+        communityId: selectedCommunityId,
+        channelId: selectedChannelId,
+      },
+      (response: { success: boolean; message: string; room?: string }) => {
+        if (response.success) {
+          console.log("Joined Socket.IO channel:", response.room);
+        } else {
+          console.error("Unable to join Socket.IO channel:", response.message);
+        }
+      },
+    );
+  }, [socket, isConnected, selectedCommunityId, selectedChannelId, channels]);
 
   const toggleMemberSidebar = () => {
     setIsMemberSidebarOpen((previous) => !previous);
