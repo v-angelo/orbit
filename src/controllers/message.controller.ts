@@ -15,6 +15,8 @@ import {
   updateMessageSchema,
 } from "@/schemas/message.schema";
 
+import { publishMessageCreated } from "@/lib/socket-events";
+
 // GET: Retrieve paginated messages from a community channel.
 export async function getCommunityChannelMessagesController(
   communityId: string,
@@ -230,6 +232,14 @@ export async function createCommunityChannelMessageController(
         },
       })
       .lean();
+
+    if (populatedMessage) {
+      await publishMessageCreated({
+        communityId,
+        channelId,
+        message: populatedMessage,
+      });
+    }
 
     return NextResponse.json(
       {
