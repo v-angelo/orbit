@@ -14,6 +14,90 @@ const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
 
 const INTERNAL_SECRET = process.env.SOCKET_INTERNAL_SECRET;
 
+interface InternalEventBase {
+  communityId: string;
+  channelId: string;
+}
+
+interface MessageCreatedEvent extends InternalEventBase {
+  type: "message:created";
+  message: Record<string, unknown>;
+}
+
+interface MessageUpdatedEvent extends InternalEventBase {
+  type: "message:updated";
+  messageId: string;
+  content: string;
+  edited: boolean;
+  updatedAt: string;
+}
+
+interface MessageReactionEvent extends InternalEventBase {
+  type: "message:reaction";
+  messageId: string;
+  reactions: {
+    emoji: string;
+    users: string[];
+  }[];
+}
+
+interface MessageDeletedEvent extends InternalEventBase {
+  type: "message:deleted";
+  messageId: string;
+}
+
+type InternalEvent =
+  MessageCreatedEvent | MessageUpdatedEvent | MessageReactionEvent | MessageDeletedEvent;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidInternalEvent(event: unknown): event is InternalEvent {
+  if (!isRecord(event)) return false;
+
+  if (
+    typeof event.communityId !== "string" ||
+    !event.communityId ||
+    typeof event.channelId !== "string" ||
+    !event.channelId
+  ) {
+    return false;
+  }
+
+  switch (event.type) {
+    case "message:created":
+      return isRecord(event.message);
+
+    case "message:updated":
+      return (
+        typeof event.messageId === "string" &&
+        typeof event.content === "string" &&
+        typeof event.edited === "boolean" &&
+        typeof event.updatedAt === "string"
+      );
+
+    case "message:reaction":
+      return (
+        typeof event.messageId === "string" &&
+        Array.isArray(event.reactions) &&
+        event.reactions.every(
+          (reaction) =>
+            isRecord(reaction) &&
+            typeof reaction.emoji === "string" &&
+            Array.isArray(reaction.users) &&
+            reaction.users.every((userId) => typeof userId === "string"),
+        )
+      );
+
+    case "message:deleted":
+      return typeof event.messageId === "string";
+
+    default:
+      return false;
+  }
+}
+
 const httpServer = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", "http://localhost");
 
@@ -58,15 +142,9 @@ const httpServer = createServer(async (request, response) => {
       }
     }
 
-    const event = JSON.parse(body);
+    const event: unknown = JSON.parse(body);
 
-    if (
-      event?.type !== "message:created" ||
-      typeof event.communityId !== "string" ||
-      typeof event.channelId !== "string" ||
-      !event.message ||
-      typeof event.message !== "object"
-    ) {
+    if (!isValidInternalEvent(event)) {
       response.writeHead(400);
       response.end("Invalid event payload");
       return;
@@ -74,11 +152,8 @@ const httpServer = createServer(async (request, response) => {
 
     const room = `community:${event.communityId}:channel:${event.channelId}`;
 
-    io.to(room).emit("message:created", {
-      communityId: event.communityId,
-      channelId: event.channelId,
-      message: event.message,
-    });
+    // Broadcast the event to everyone currently in this channel.
+    io.to(room).emit(event.type, event);
 
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ success: true }));
@@ -103,10 +178,6 @@ io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
 
   registerChannelHandlers(socket);
-
-  socket.on("message:created", (data) => {
-    console.log("Received message event:", data);
-  });
 
   socket.on("disconnect", (reason) => {
     console.log(`Socket disconnected: ${socket.id} (${reason})`);

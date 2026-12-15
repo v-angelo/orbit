@@ -15,7 +15,12 @@ import {
   updateMessageSchema,
 } from "@/schemas/message.schema";
 
-import { publishMessageCreated } from "@/lib/socket-events";
+import {
+  publishMessageCreated,
+  publishMessageUpdated,
+  publishMessageReaction,
+  publishMessageDeleted,
+} from "@/lib/socket-events";
 
 // GET: Retrieve paginated messages from a community channel.
 export async function getCommunityChannelMessagesController(
@@ -328,6 +333,17 @@ export async function updateMessageController(
       })
       .lean();
 
+    if (updatedMessage) {
+      await publishMessageUpdated({
+        communityId,
+        channelId,
+        messageId,
+        content: updatedMessage.content,
+        edited: updatedMessage.edited,
+        updatedAt: updatedMessage.updatedAt.toISOString(),
+      });
+    }
+
     return NextResponse.json(
       {
         message: "Message updated successfully",
@@ -401,6 +417,12 @@ export async function deleteMessageController(
       _id: messageId,
       community: communityId,
       channel: channelId,
+    });
+
+    await publishMessageDeleted({
+      communityId,
+      channelId,
+      messageId,
     });
 
     return NextResponse.json(
@@ -534,6 +556,19 @@ export async function toggleMessageReactionController(
     }
 
     await message.save();
+
+    // Each client will calculate its own "reacted" value.
+    await publishMessageReaction({
+      communityId,
+      channelId,
+      messageId,
+      reactions: message.reactions
+        .filter((reaction: IMessageReaction) => reaction.users.length > 0)
+        .map((reaction: IMessageReaction) => ({
+          emoji: reaction.emoji,
+          users: reaction.users.map((id) => id.toString()),
+        })),
+    });
 
     const reactions = message.reactions
       .filter((reaction: IMessageReaction) => reaction.users.length > 0)

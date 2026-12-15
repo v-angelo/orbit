@@ -122,6 +122,7 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     channelId: selectedChannelId,
     channels,
     userId: user?.id,
+    socket,
   });
 
   // UI state.
