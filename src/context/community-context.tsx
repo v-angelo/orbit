@@ -13,6 +13,7 @@ import { useCommunityData } from "@/hooks/use-community-data";
 import { useChannelData } from "@/hooks/use-channel-data";
 import { useMessageData } from "@/hooks/use-message-data";
 import { useSocket } from "@/context/socket-context";
+import { useTypingIndicators } from "@/hooks/use-typing-indicators";
 
 type ActiveDrawer = "channels" | "members" | null;
 
@@ -45,6 +46,8 @@ interface CommunityContextType {
   isLoadingMoreMessages: boolean;
   hasMoreMessages: boolean;
   messageError: string | null;
+
+  typingUserCount: number;
 
   refreshChannels: (communityId?: string) => Promise<void>;
   refreshMessages: () => Promise<void>;
@@ -123,6 +126,14 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     channels,
     userId: user?.id,
     socket,
+  });
+
+  const typingUserIds = useTypingIndicators({
+    socket,
+    isConnected,
+    communityId: selectedCommunityId,
+    channelId: selectedChannelId,
+    userId: user?.id,
   });
 
   // UI state.
@@ -235,6 +246,8 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     isLoadingMoreMessages,
     hasMoreMessages,
     messageError,
+
+    typingUserCount: typingUserIds.length,
 
     refreshChannels,
     refreshMessages,

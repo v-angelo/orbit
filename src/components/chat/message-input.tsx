@@ -12,14 +12,26 @@ import { Image, Plus, Send, Smile, X } from "lucide-react";
 
 import { communities } from "@/constants/mock-data";
 import { useCommunity } from "@/context/community-context";
+import { useSocket } from "@/context/socket-context";
+
+const TYPING_DELAY = 1200;
 
 export default function MessageInput() {
   const { selectedCommunityId, selectedChannelId, sendMessage, replyToMessage, cancelReply } =
     useCommunity();
 
+  const { socket } = useSocket();
+
   const [message, setMessage] = useState("");
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const activeTypingRef = useRef<{
+    communityId: string;
+    channelId: string;
+  } | null>(null);
 
   const selectedCommunity = communities.find((community) => community.id === selectedCommunityId);
 
@@ -27,7 +39,42 @@ export default function MessageInput() {
     (channel) => channel.id === selectedChannelId,
   );
 
-  // Focus the textarea when a reply is selected
+  const stopTyping = () => {
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+
+    const activeTyping = activeTypingRef.current;
+
+    if (!activeTyping) return;
+
+    socket?.emit("typing:stop", activeTyping);
+    activeTypingRef.current = null;
+  };
+
+  // Stop typing when switching channels or unmounting.
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+
+      const activeTyping = activeTypingRef.current;
+
+      if (
+        activeTyping &&
+        activeTyping.communityId === selectedCommunityId &&
+        activeTyping.channelId === selectedChannelId
+      ) {
+        socket?.emit("typing:stop", activeTyping);
+        activeTypingRef.current = null;
+      }
+    };
+  }, [socket, selectedCommunityId, selectedChannelId]);
+
+  // Focus the textarea when a reply is selected.
   useEffect(() => {
     if (replyToMessage) {
       textareaRef.current?.focus();
@@ -38,6 +85,8 @@ export default function MessageInput() {
     event.preventDefault();
 
     if (!message.trim()) return;
+
+    stopTyping();
 
     sendMessage(message);
     setMessage("");
@@ -58,12 +107,62 @@ export default function MessageInput() {
   };
 
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    setMessage(event.target.value);
+    const value = event.target.value;
+
+    setMessage(value);
 
     const textarea = event.target;
 
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`;
+
+    if (!value.trim() || !socket?.connected) {
+      stopTyping();
+      return;
+    }
+
+    if (!selectedCommunityId || !selectedChannelId) return;
+
+    const currentChannel = {
+      communityId: selectedCommunityId,
+      channelId: selectedChannelId,
+    };
+
+    const activeTyping = activeTypingRef.current;
+
+    // Emit typing:start only once per typing session.
+    if (
+      !activeTyping ||
+      activeTyping.communityId !== currentChannel.communityId ||
+      activeTyping.channelId !== currentChannel.channelId
+    ) {
+      if (activeTyping) {
+        stopTyping();
+      }
+
+      activeTypingRef.current = currentChannel;
+      socket.emit("typing:start", currentChannel);
+    }
+
+    // Reset the inactivity timer.
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+
+    typingTimeoutRef.current = setTimeout(() => {
+      const active = activeTypingRef.current;
+
+      if (
+        active &&
+        active.communityId === currentChannel.communityId &&
+        active.channelId === currentChannel.channelId
+      ) {
+        socket.emit("typing:stop", currentChannel);
+        activeTypingRef.current = null;
+      }
+
+      typingTimeoutRef.current = null;
+    }, TYPING_DELAY);
   };
 
   return (

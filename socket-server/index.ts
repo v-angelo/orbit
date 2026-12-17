@@ -7,6 +7,7 @@ import connectDB from "../src/lib/mongodb";
 
 import { authenticateSocket } from "./middleware/authenticate";
 import { registerChannelHandlers } from "./handlers/channel.handler";
+import { registerTypingHandlers } from "./handlers/typing.handler";
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -178,6 +179,7 @@ io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
 
   registerChannelHandlers(socket);
+  registerTypingHandlers(socket, io);
 
   socket.on("disconnect", (reason) => {
     console.log(`Socket disconnected: ${socket.id} (${reason})`);

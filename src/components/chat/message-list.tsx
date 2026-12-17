@@ -33,6 +33,7 @@ export default function MessageList() {
     loadMoreMessages,
     isLoadingMoreMessages,
     hasMoreMessages,
+    typingUserCount,
   } = useCommunity();
 
   const messageListRef = useRef<HTMLDivElement>(null);
@@ -422,6 +423,26 @@ export default function MessageList() {
               isSearchResult={Boolean(normalizedQuery)}
               searchQuery={searchQuery}
             />
+          )}
+
+          {!normalizedQuery && typingUserCount > 0 && (
+            <div
+              className="mt-auto flex items-center gap-2 py-3 text-xs text-muted"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="flex items-center gap-1">
+                <span className="size-1.5 animate-bounce rounded-full bg-accent [animation-delay:-0.3s]" />
+                <span className="size-1.5 animate-bounce rounded-full bg-accent [animation-delay:-0.15s]" />
+                <span className="size-1.5 animate-bounce rounded-full bg-accent" />
+              </div>
+
+              <span>
+                {typingUserCount === 1
+                  ? "Someone is typing..."
+                  : `${typingUserCount} people are typing...`}
+              </span>
+            </div>
           )}
         </motion.div>
       </AnimatePresence>
