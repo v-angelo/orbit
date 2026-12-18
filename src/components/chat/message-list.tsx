@@ -33,7 +33,7 @@ export default function MessageList() {
     loadMoreMessages,
     isLoadingMoreMessages,
     hasMoreMessages,
-    typingUserCount,
+    typingUsers,
   } = useCommunity();
 
   const messageListRef = useRef<HTMLDivElement>(null);
@@ -425,7 +425,7 @@ export default function MessageList() {
             />
           )}
 
-          {!normalizedQuery && typingUserCount > 0 && (
+          {!normalizedQuery && typingUsers.length > 0 && (
             <div
               className="mt-auto flex items-center gap-2 py-3 text-xs text-muted"
               role="status"
@@ -438,9 +438,11 @@ export default function MessageList() {
               </div>
 
               <span>
-                {typingUserCount === 1
-                  ? "Someone is typing..."
-                  : `${typingUserCount} people are typing...`}
+                {typingUsers.length === 1
+                  ? `${typingUsers[0].displayName} is typing...`
+                  : typingUsers.length === 2
+                    ? `${typingUsers[0].displayName} and ${typingUsers[1].displayName} are typing...`
+                    : `${typingUsers.length} people are typing...`}
               </span>
             </div>
           )}

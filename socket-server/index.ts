@@ -179,7 +179,7 @@ io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
 
   registerChannelHandlers(socket);
-  registerTypingHandlers(socket, io);
+  registerTypingHandlers(socket);
 
   socket.on("disconnect", (reason) => {
     console.log(`Socket disconnected: ${socket.id} (${reason})`);

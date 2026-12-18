@@ -8,7 +8,15 @@ interface TypingUpdateEvent {
   communityId: string;
   channelId: string;
   userId: string;
+  username: string;
+  displayName: string;
   isTyping: boolean;
+}
+
+interface TypingUser {
+  id: string;
+  username: string;
+  displayName: string;
 }
 
 interface UseTypingIndicatorsProps {
@@ -26,10 +34,10 @@ export function useTypingIndicators({
   channelId,
   userId,
 }: UseTypingIndicatorsProps) {
-  const [typingUserIds, setTypingUserIds] = useState<string[]>([]);
+  const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
 
   useEffect(() => {
-    setTypingUserIds([]);
+    setTypingUsers([]);
 
     if (!socket || !isConnected || !communityId || !channelId || !userId) {
       return;
@@ -45,19 +53,28 @@ export function useTypingIndicators({
         return;
       }
 
-      setTypingUserIds((previous) => {
+      setTypingUsers((previous) => {
         if (event.isTyping) {
-          if (previous.includes(event.userId)) return previous;
+          const existingUser = previous.some((user) => user.id === event.userId);
 
-          return [...previous, event.userId];
+          if (existingUser) return previous;
+
+          return [
+            ...previous,
+            {
+              id: event.userId,
+              username: event.username,
+              displayName: event.displayName || event.username,
+            },
+          ];
         }
 
-        return previous.filter((id) => id !== event.userId);
+        return previous.filter((user) => user.id !== event.userId);
       });
     };
 
     const handleDisconnect = () => {
-      setTypingUserIds([]);
+      setTypingUsers([]);
     };
 
     socket.on("typing:update", handleTypingUpdate);
@@ -69,5 +86,5 @@ export function useTypingIndicators({
     };
   }, [socket, isConnected, communityId, channelId, userId]);
 
-  return typingUserIds;
+  return typingUsers;
 }

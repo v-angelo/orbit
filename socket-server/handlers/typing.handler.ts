@@ -1,4 +1,6 @@
-import type { Server, Socket } from "socket.io";
+import type { Socket } from "socket.io";
+
+import User from "../../src/models/user.model";
 
 interface TypingPayload {
   communityId: string;
@@ -7,6 +9,8 @@ interface TypingPayload {
 
 interface TypingUpdateEvent extends TypingPayload {
   userId: string;
+  username: string;
+  displayName: string;
   isTyping: boolean;
 }
 
@@ -23,20 +27,25 @@ function isValidPayload(payload: unknown): payload is TypingPayload {
 
   return (
     typeof value.communityId === "string" &&
-    typeof value.channelId === "string" &&
     value.communityId.length > 0 &&
+    typeof value.channelId === "string" &&
     value.channelId.length > 0
   );
 }
 
-export function registerTypingHandlers(socket: Socket, io: Server) {
+export function registerTypingHandlers(socket: Socket) {
   const userId = socket.data.userId as string;
 
   let activeRoom: string | null = null;
+  let activeUser: Pick<TypingUpdateEvent, "username" | "displayName"> | null = null;
+
   let typingTimeout: ReturnType<typeof setTimeout> | null = null;
+  let typingRequestId = 0;
 
   const stopTyping = (room = activeRoom) => {
     if (!room) return;
+
+    typingRequestId++;
 
     if (typingTimeout) {
       clearTimeout(typingTimeout);
@@ -53,13 +62,19 @@ export function registerTypingHandlers(socket: Socket, io: Server) {
       communityId,
       channelId,
       userId,
+      username: activeUser?.username ?? "",
+      displayName: activeUser?.displayName ?? "",
       isTyping: false,
     };
+
+    if (activeRoom === null) {
+      activeUser = null;
+    }
 
     socket.to(room).emit("typing:update", event);
   };
 
-  socket.on("typing:start", (payload: TypingPayload) => {
+  socket.on("typing:start", async (payload: TypingPayload) => {
     if (!isValidPayload(payload)) return;
 
     const room = getChannelRoom(payload.communityId, payload.channelId);
@@ -73,13 +88,35 @@ export function registerTypingHandlers(socket: Socket, io: Server) {
     }
 
     if (activeRoom !== room) {
-      activeRoom = room;
+      const requestId = ++typingRequestId;
 
-      socket.to(room).emit("typing:update", {
-        ...payload,
-        userId,
-        isTyping: true,
-      } satisfies TypingUpdateEvent);
+      try {
+        const user = await User.findById(userId).select("username displayName").lean();
+
+        // Ignore outdated requests or users who have left the room.
+        if (requestId !== typingRequestId || !socket.rooms.has(room)) {
+          return;
+        }
+
+        if (!user) return;
+
+        activeUser = {
+          username: user.username,
+          displayName: user.displayName || user.username,
+        };
+
+        activeRoom = room;
+
+        socket.to(room).emit("typing:update", {
+          ...payload,
+          userId,
+          ...activeUser,
+          isTyping: true,
+        } satisfies TypingUpdateEvent);
+      } catch (error) {
+        console.error("Unable to retrieve typing user:", error);
+        return;
+      }
     }
 
     // Refresh the timeout whenever another start event arrives.

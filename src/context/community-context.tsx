@@ -47,7 +47,11 @@ interface CommunityContextType {
   hasMoreMessages: boolean;
   messageError: string | null;
 
-  typingUserCount: number;
+  typingUsers: {
+    id: string;
+    username: string;
+    displayName: string;
+  }[];
 
   refreshChannels: (communityId?: string) => Promise<void>;
   refreshMessages: () => Promise<void>;
@@ -128,7 +132,7 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     socket,
   });
 
-  const typingUserIds = useTypingIndicators({
+  const typingUsers = useTypingIndicators({
     socket,
     isConnected,
     communityId: selectedCommunityId,
@@ -247,7 +251,7 @@ export function CommunityProvider({ children }: CommunityProviderProps) {
     hasMoreMessages,
     messageError,
 
-    typingUserCount: typingUserIds.length,
+    typingUsers,
 
     refreshChannels,
     refreshMessages,
