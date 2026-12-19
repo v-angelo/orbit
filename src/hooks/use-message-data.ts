@@ -23,6 +23,44 @@ interface UseMessageDataProps {
   socket: OrbitSocket | null;
 }
 
+function formatEditedAt(dateString: string) {
+  const date = new Date(dateString);
+  const now = new Date();
+
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  const isYesterday = (() => {
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    return (
+      date.getFullYear() === yesterday.getFullYear() &&
+      date.getMonth() === yesterday.getMonth() &&
+      date.getDate() === yesterday.getDate()
+    );
+  })();
+
+  const time = date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  if (isSameDay) return time;
+
+  if (isYesterday) return `Yesterday at ${time}`;
+
+  const formattedDate = date.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined,
+  });
+
+  return `${formattedDate} at ${time}`;
+}
+
 // Convert backend messages into the format used by existing chat components.
 function mapBackendMessage(
   message: Message,
@@ -55,10 +93,7 @@ function mapBackendMessage(
     isOwn: message.sender._id === currentUserId,
     ...(message.edited && {
       isEdited: true,
-      editedAt: new Date(message.updatedAt).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      editedAt: formatEditedAt(message.updatedAt),
     }),
     ...(message.replyTo && {
       replyTo: {
@@ -144,10 +179,7 @@ export function useMessageData({
                 ...message,
                 content: event.content,
                 isEdited: event.edited,
-                editedAt: new Date(event.updatedAt).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
+                editedAt: formatEditedAt(event.updatedAt),
               }
             : message,
         ),
