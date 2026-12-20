@@ -54,6 +54,8 @@ export default function MessageList() {
 
   const loadMoreInProgressRef = useRef(false);
 
+  const previousTypingUserCountRef = useRef(0);
+
   const [activeMenuMessageId, setActiveMenuMessageId] = useState<string | null>(null);
   const [menuPlacement, setMenuPlacement] = useState<"above" | "below">("below");
 
@@ -102,6 +104,19 @@ export default function MessageList() {
 
     container.scrollTop = container.scrollHeight;
   }, []);
+
+  useLayoutEffect(() => {
+    const previousCount = previousTypingUserCountRef.current;
+
+    if (typingUsers.length > previousCount && messageListRef.current) {
+      messageListRef.current.scrollTo({
+        top: messageListRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    }
+
+    previousTypingUserCountRef.current = typingUsers.length;
+  }, [typingUsers.length]);
 
   // Position the new channel at the bottom before making it visible.
   useLayoutEffect(() => {
